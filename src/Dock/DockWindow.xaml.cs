@@ -529,6 +529,8 @@ public partial class DockWindow : OverlayWindow
 
         if (item.IsStart)
             ShellCommands.OpenStartMenu();
+        else if (item.App is { Windows.Count: > 1 } app)
+            ShowWindowList(item, app); // several windows: ask which one
         else
             item.App?.Toggle();
     }
@@ -536,13 +538,27 @@ public partial class DockWindow : OverlayWindow
     private void OnItemRightClick(object sender, MouseButtonEventArgs e)
     {
         if (sender is DockItemView { App: { } app } item)
-        {
-            // Menus sit just above the dock (or the magnified icon, if it rises higher), centered on it.
-            int iconTop = (int)item.PointToScreen(new Point(0, 0)).Y;
-            _flyouts.Toggle((this, app), item, Math.Min(PanelScreenRect.Top, iconTop), () => new AppWindowsFlyout(app),
-                AppWindowsFlyout.MenuWidth, FlyoutPlacement.Above);
-        }
+            ShowWindowList(item, app);
         e.Handled = true;
+    }
+
+    private void ShowWindowList(DockItemView item, RunningApp app)
+    {
+        // Menus sit just above the dock (or the magnified icon, if it rises higher), centered on it.
+        int iconTop = (int)item.PointToScreen(new Point(0, 0)).Y;
+        _flyouts.Toggle((this, app), item, Math.Min(PanelScreenRect.Top, iconTop), () => new AppWindowsFlyout(app),
+            AppWindowsFlyout.MenuWidth, FlyoutPlacement.Above);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        // Every runaway of graphics objects so far has been hundreds of bitmaps exactly the size of
+        // this window, nearly always just after waking: the graphics chip's hand-back appears to leave
+        // WPF's hardware path for this per-pixel transparent window broken. Draw it in software (it's
+        // small), which has no device to lose. Set ITASK_HWDOCK=1 to compare.
+        if (Environment.GetEnvironmentVariable("ITASK_HWDOCK") != "1" && Source?.CompositionTarget is { } target)
+            target.RenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
     }
 
     protected override void OnPreviewMouseUp(MouseButtonEventArgs e)

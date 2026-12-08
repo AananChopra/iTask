@@ -70,6 +70,7 @@ public partial class App : Application
 
         RegisterCrashHandlers();
         ListenForQuitSignal();
+        MarkRunning();
 
         _host = new AppHost();
         try
@@ -79,6 +80,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Log.Error("Startup failed", ex);
+            IssueLog.Add("STARTUP FAILED", $"{ex.GetType().Name}: {ex.Message}");
             _host.Dispose();
             _host = null;
             Shutdown(1);
@@ -98,6 +100,7 @@ public partial class App : Application
         _quitEvent?.Dispose();
         if (_instanceMutex is not null)
         {
+            ClearRunningMark(); // only the instance that owns the mutex made the mark
             _instanceMutex.ReleaseMutex();
             _instanceMutex.Dispose();
         }
@@ -122,13 +125,44 @@ public partial class App : Application
         if (_isRestart && DateTime.UtcNow - _startedAt < TimeSpan.FromSeconds(30))
         {
             if (!_restartDeclined)
+            {
                 Log.Error($"Restart wanted ({reason}) but iTask only just restarted; not restarting again yet.");
+                IssueLog.Add("RESTART HELD BACK", $"{reason}. iTask had only just restarted.");
+            }
             _restartDeclined = true;
             return;
         }
         _restarting = true;
         Log.Error($"Restarting iTask: {reason}.");
+        IssueLog.Add("RESTART", $"{reason}. In front: {WindowsIntegration.WindowUtils.DescribeForeground()}");
         Dispatcher.BeginInvoke(() => Shutdown());
+    }
+
+    private static string RunningMarkPath => System.IO.Path.Combine(AppPaths.LocalDirectory, "running.mark");
+
+    /// <summary>
+    /// A file that exists while iTask runs and is removed on the way out. Finding it at startup means
+    /// the last run never got to say goodbye: a crash, a forced kill or a power cut.
+    /// </summary>
+    private static void MarkRunning()
+    {
+        try
+        {
+            if (System.IO.File.Exists(RunningMarkPath))
+                IssueLog.Add("UNCLEAN EXIT", $"The previous run (started {System.IO.File.ReadAllText(RunningMarkPath)}) ended without shutting down: crash, forced close or power loss.");
+            System.IO.Directory.CreateDirectory(AppPaths.LocalDirectory);
+            System.IO.File.WriteAllText(RunningMarkPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Could not write the running mark: {ex.Message}");
+        }
+    }
+
+    private static void ClearRunningMark()
+    {
+        try { System.IO.File.Delete(RunningMarkPath); }
+        catch (Exception ex) { Log.Warn($"Could not remove the running mark: {ex.Message}"); }
     }
 
     private static bool WaitForMutex(Mutex mutex)
@@ -148,6 +182,7 @@ public partial class App : Application
         // Logging off / shutting down: put the taskbar setting back before we are torn down.
         _host?.Dispose();
         _host = null;
+        ClearRunningMark(); // Windows may not let us reach OnExit
         base.OnSessionEnding(e);
     }
 
@@ -185,6 +220,8 @@ public partial class App : Application
         {
             // Keep the shell alive for recoverable UI errors instead of leaving the user with no taskbar.
             Log.Error("Unhandled UI exception", e.Exception);
+            if (e.Exception is not OutOfMemoryException) // those end in a restart, which is recorded
+                IssueLog.AddThrottled("ERROR", $"{e.Exception.GetType().Name}: {e.Exception.Message}", TimeSpan.FromMinutes(10));
             e.Handled = true;
 
             // WPF reports a dead render target (usually GDI exhaustion) as OutOfMemoryException, and
@@ -198,6 +235,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             Log.Error("Fatal unhandled exception", e.ExceptionObject as Exception);
+            IssueLog.Add("CRASH", e.ExceptionObject is Exception ex ? $"{ex.GetType().Name}: {ex.Message}" : "unknown error");
             _host?.EmergencyRestore();
         };
 

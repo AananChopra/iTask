@@ -151,6 +151,7 @@ public sealed class TaskbarController : IDisposable
             {
                 _lastReshowLog = Environment.TickCount64;
                 Log.Info($"The Windows taskbar showed itself ({WindowUtils.GetClassName(tray)}); hid it again. In front: {WindowUtils.DescribeForeground()}");
+                IssueLog.AddThrottled("WINDOWS TASKBAR", $"The Windows taskbar came back on its own; hid it again. In front: {WindowUtils.DescribeForeground()}", TimeSpan.FromMinutes(10));
             }
         }
     }
@@ -187,7 +188,7 @@ public sealed class TaskbarController : IDisposable
 
     /// <summary>
     /// Snapshot, not a lazy walk: FindWindowEx continues "after" a window in z-order, and callers
-    /// re-order these windows (HWND_TOPMOST) â€” with two secondary taskbars they'd leapfrog each
+    /// re-order these windows (HWND_TOPMOST) — with two secondary taskbars they'd leapfrog each
     /// other and the walk would never end.
     /// </summary>
     private static List<IntPtr> FindTrayWindows()
