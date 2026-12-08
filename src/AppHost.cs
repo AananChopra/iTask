@@ -160,6 +160,7 @@ public sealed class AppHost : IDisposable
         if (DateTime.UtcNow - _lastWake < TimeSpan.FromSeconds(5))
             return;
         _lastWake = DateTime.UtcNow;
+        IssueLog.LastWake = DateTime.Now;
         Log.Info($"Woke up ({source}); will re-check the layout.");
         foreach (var delay in new[] { 2, 8 })
         {
@@ -178,6 +179,8 @@ public sealed class AppHost : IDisposable
     }
 
     private DateTime _lastTaskbarReset = DateTime.MinValue;
+    private DateTime _resetPausedUntil = DateTime.MinValue;
+    private readonly Queue<DateTime> _recentResets = new();
 
     /// <summary>
     /// Explorer ignores our reserved strips even after re-registering (seen after sleep). Restarting
@@ -186,10 +189,26 @@ public sealed class AppHost : IDisposable
     /// </summary>
     private void OnReservationStuck(object? sender, EventArgs e)
     {
-        if (_disposed || DateTime.UtcNow - _lastTaskbarReset < TimeSpan.FromSeconds(30))
+        var now = DateTime.UtcNow;
+        if (_disposed || now < _resetPausedUntil || now - _lastTaskbarReset < TimeSpan.FromSeconds(30))
             return;
-        _lastTaskbarReset = DateTime.UtcNow;
+
+        // If several resets in a row haven't helped, more won't either; each one disturbs Explorer's
+        // taskbar (one bad day logged this every 10 seconds for hours). Leave it alone for a while.
+        while (_recentResets.Count > 0 && now - _recentResets.Peek() > TimeSpan.FromMinutes(5))
+            _recentResets.Dequeue();
+        if (_recentResets.Count >= 3)
+        {
+            _resetPausedUntil = now + TimeSpan.FromMinutes(30);
+            _recentResets.Clear();
+            Log.Warn("Explorer keeps ignoring our reserved space; not resetting again for 30 minutes.");
+            IssueLog.Add("TOP BAR SPACE", "Windows keeps ignoring the space kept for the top bar and 3 resets didn't help. Not trying again for 30 minutes (maximized windows may sit under the bar).");
+            return;
+        }
+        _recentResets.Enqueue(now);
+        _lastTaskbarReset = now;
         Log.Info("Resetting the taskbar's state so Explorer honours our reserved space again.");
+        IssueLog.AddThrottled("TOP BAR SPACE", "Windows ignored the space kept for the top bar; reset the taskbar state to get it back.", TimeSpan.FromMinutes(10));
         _taskbar.ResetState();
         foreach (var shell in _shells)
             shell.ForceReregister();

@@ -59,6 +59,14 @@ public sealed class RunningApp : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
 
+    /// <summary>Switches to one particular window of this app (picked from its window list).</summary>
+    public void Switch(ApplicationWindow window)
+    {
+        bool ok = Activate(window.Handle);
+        _owner.RaiseAppActivated();
+        Log.Info($"Switch {Name}: activated '{window.Title}' ({(ok ? "ok" : "refused")})");
+    }
+
     /// <summary>
     /// Taskbar semantics: activate the app's front-most window; if the app is already active,
     /// minimize that window instead.

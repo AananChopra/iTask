@@ -30,6 +30,7 @@ public sealed class HealthMonitor : IDisposable
     private int _reportedGdiStep;
     private string _lastMessages = "";
     private bool _reportedOnce;
+    private string _surgeBitmaps = "";
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
     private bool _disposed;
 
@@ -66,8 +67,12 @@ public sealed class HealthMonitor : IDisposable
             if (surging && DateTime.UtcNow - _lastSurgeLog > TimeSpan.FromSeconds(30))
             {
                 _lastSurgeLog = DateTime.UtcNow;
+                var breakdown = GdiBreakdown(self);
+                // The commonest leaked bitmap size, for the one-line reason (it names the window).
+                int at = breakdown.IndexOf("bitmap sizes: ", StringComparison.Ordinal);
+                _surgeBitmaps = at < 0 ? "" : breakdown[(at + "bitmap sizes: ".Length)..].Split(' ')[0];
                 Log.Warn($"Health: GDI surge, gdi={gdi} user={user}; last {_history.Count}s: {string.Join(",", _history)}; " +
-                         $"by type:{GdiBreakdown(self)}\n  front: {DescribeFront()}\n  windows: {DescribeOwnWindows()}" +
+                         $"by type:{breakdown}\n  front: {DescribeFront()}\n  windows: {DescribeOwnWindows()}" +
                          $"\n  messages in the last second: {messages}\n  the second before: {earlierMessages}");
             }
             else if (DateTime.UtcNow - _lastReport >= ReportInterval || gdi / 1000 > _reportedGdiStep)
@@ -88,7 +93,7 @@ public sealed class HealthMonitor : IDisposable
             if (gdi > RestartThreshold || user > RestartThreshold)
                 reason = $"GDI/USER objects near the Windows limit (gdi={gdi}, user={user})";
             else if (surging && startedUp)
-                reason = $"GDI objects surged to {gdi} within a second";
+                reason = $"GDI objects surged to {gdi} within a second (mostly bitmaps {_surgeBitmaps})";
             if (reason is not null)
                 Application.Current?.Dispatcher.BeginInvoke(() => Unhealthy?.Invoke(this, reason));
         }

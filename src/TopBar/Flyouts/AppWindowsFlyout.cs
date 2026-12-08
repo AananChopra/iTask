@@ -5,7 +5,10 @@ using ManagedShell.WindowsTasks;
 
 namespace iTask.TopBar.Flyouts;
 
-/// <summary>Right-click menu for a running app (dock or top bar): pick one of its windows, or close them.</summary>
+/// <summary>
+/// A running app's window list (dock or top bar): pick one of its windows, or close them. Opens on
+/// right click, and on a normal click when the app has more than one window.
+/// </summary>
 public sealed class AppWindowsFlyout : StackPanel, IFlyoutContent
 {
     public const double MenuWidth = 280;
@@ -15,7 +18,7 @@ public sealed class AppWindowsFlyout : StackPanel, IFlyoutContent
         foreach (var window in app.Windows)
         {
             var title = string.IsNullOrWhiteSpace(window.Title) ? app.Name : window.Title;
-            Children.Add(Item(title, window.State == ApplicationWindow.WindowState.Active, () => window.BringToFront()));
+            Children.Add(Item(title, window.State == ApplicationWindow.WindowState.Active, () => app.Switch(window)));
         }
 
         var separator = new Border();

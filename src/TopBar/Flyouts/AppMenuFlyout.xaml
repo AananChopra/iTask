@@ -7,6 +7,9 @@
         <Button Style="{StaticResource FlyoutItemStyle}" Content="Windows Settings" Click="WindowsSettings_Click" />
         <Button Style="{StaticResource FlyoutItemStyle}" Content="Task Manager" Click="TaskManager_Click" />
         <Border Style="{StaticResource FlyoutSeparator}" />
+        <Button Style="{StaticResource FlyoutItemStyle}" Content="Note a problem now" Click="NoteProblem_Click" />
+        <Button Style="{StaticResource FlyoutItemStyle}" Content="Open issue log" Click="OpenIssueLog_Click" />
+        <Border Style="{StaticResource FlyoutSeparator}" />
         <Button Style="{StaticResource FlyoutItemStyle}" Content="Quit iTask" Click="Quit_Click" />
     </StackPanel>
 </UserControl>

@@ -128,7 +128,11 @@ public partial class TopBarWindow : OverlayWindow
 
     private void AppButton_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is RunningApp app)
+        if (sender is not FrameworkElement { DataContext: RunningApp app } element)
+            return;
+        if (app.Windows.Count > 1) // several windows: ask which one
+            ToggleMenu(("app-windows", app), element, () => new AppWindowsFlyout(app), AppWindowsFlyout.MenuWidth);
+        else
             app.Toggle();
     }
 

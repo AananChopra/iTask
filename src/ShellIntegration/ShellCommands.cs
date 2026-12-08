@@ -36,6 +36,17 @@ public static class ShellCommands
                 return;
             }
 
+            var taskbar = WindowUtils.FindExplorerTaskbar();
+
+            // An invisible window in front (ASUS's AsHotplugCtrl holds the foreground this way after a
+            // wake) swallows the synthesized key tap every time, so don't waste 0.7 s on it.
+            if (IsInvisible(before) && taskbar != IntPtr.Zero)
+            {
+                PostMessage(taskbar, WM_SYSCOMMAND, new IntPtr(SC_TASKLIST), IntPtr.Zero);
+                if (await StartAppeared(before, 700))
+                    return;
+            }
+
             bool sent = InputSender.SendChord(InputSender.VK_LWIN);
             if (await StartAppeared(before, 700))
                 return;
@@ -43,7 +54,6 @@ public static class ShellCommands
             Log.Warn($"Start did not open after the Windows key tap (SendInput {(sent ? "ok" : "failed")}). In front: {WindowUtils.DescribeForeground()}");
 
             // Second route: the message the real taskbar's Start button sends to Explorer.
-            var taskbar = WindowUtils.FindExplorerTaskbar();
             if (taskbar != IntPtr.Zero)
             {
                 PostMessage(taskbar, WM_SYSCOMMAND, new IntPtr(SC_TASKLIST), IntPtr.Zero);
@@ -56,9 +66,13 @@ public static class ShellCommands
 
             // Third: the key tap again (the first press may have only woken Start up).
             InputSender.SendChord(InputSender.VK_LWIN);
-            Log.Info(await StartAppeared(before, 900)
-                ? "Start opened on the second Windows key tap."
-                : "Start still did not open after three attempts.");
+            if (await StartAppeared(before, 900))
+            {
+                Log.Info("Start opened on the second Windows key tap.");
+                return;
+            }
+            Log.Warn("Start still did not open after three attempts.");
+            IssueLog.AddThrottled("START BUTTON", $"Start did not open. In front: {WindowUtils.DescribeForeground()}", TimeSpan.FromMinutes(5));
         }
         catch (Exception ex)
         {
@@ -86,7 +100,10 @@ public static class ShellCommands
         return false;
     }
 
-    private static readonly string[] StartHosts = { "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost" };
+    private static bool IsInvisible(IntPtr hwnd) =>
+        hwnd != IntPtr.Zero && (!IsWindowVisible(hwnd) || (GetWindowRect(hwnd, out var r) && (r.Width <= 0 || r.Height <= 0)));
+
+    private static readonly string[] StartHosts ={ "StartMenuExperienceHost", "SearchHost", "ShellExperienceHost" };
 
     /// <summary>True for the Start menu / search window (the foreground window while Start is open).</summary>
     private static bool IsStartSurface(IntPtr hwnd)
