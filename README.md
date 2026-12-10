@@ -42,7 +42,7 @@ every display gets its own top bar and dock. each dock hides based on what's on 
 
 `···` at the top left, then **itask settings**. it's a normal window, shows up in the dock, comes to the front when you click it, all that. stuff applies instantly, no save button:
 
-- start itask when windows starts
+- start itask when windows starts (it skips the long wait windows gives normal startup apps)
 - dock mode, icon size, magnification (or turn magnification off)
 - show or hide each thing in the top bar (open apps, hidden icons, wifi, sound, brightness, battery, date, time)
 

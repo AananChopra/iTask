@@ -79,6 +79,7 @@ public partial class App : Application
             IssueLog.LastWake = TimeArg(args, "--wake=");
         MarkRunning();
 
+        WaitForExplorer();
         _host = new AppHost();
         try
         {
@@ -96,14 +97,47 @@ public partial class App : Application
 
         CrashGuard.Start();
         NoteStart(args);
+        Task.Run(Configuration.StartupRegistration.Migrate);
         _health = new HealthMonitor();
         _health.Unhealthy += (_, reason) => Restart(reason);
+    }
+
+    /// <summary>
+    /// Started by the sign-in task, we can be up before Explorer has its taskbar, which the tray
+    /// host and the taskbar's saved state both need. Nothing of ours is on screen yet, so just wait.
+    /// </summary>
+    private static void WaitForExplorer()
+    {
+        var waited = Stopwatch.StartNew();
+        bool Ready() => WindowsIntegration.NativeMethods.GetShellWindow() != IntPtr.Zero &&
+                        WindowsIntegration.WindowUtils.FindExplorerTaskbar() != IntPtr.Zero;
+        if (Ready())
+            return;
+        while (!Ready() && waited.Elapsed < TimeSpan.FromSeconds(30))
+            Thread.Sleep(50);
+        Thread.Sleep(300); // the taskbar exists; let it finish setting itself up
+        Log.Info($"Waited {waited.ElapsedMilliseconds} ms for Explorer's taskbar.");
+    }
+
+    private static string DesktopAge()
+    {
+        try
+        {
+            WindowsIntegration.NativeMethods.GetWindowThreadProcessId(WindowsIntegration.NativeMethods.GetShellWindow(), out uint pid);
+            using var explorer = Process.GetProcessById((int)pid);
+            return $"{(DateTime.Now - explorer.StartTime).TotalSeconds:0.0}s";
+        }
+        catch
+        {
+            return "?s";
+        }
     }
 
     /// <summary>One issue log line per start, so the diary shows every restart and what it was.</summary>
     private void NoteStart(HashSet<string> args)
     {
         string why = args.Contains(RecoveredArg) ? "after a crash"
+            : args.Contains(Configuration.StartupRegistration.SignInArg) ? $"at sign-in, {DesktopAge()} after the desktop started"
             : !_isRestart ? "normal start"
             : TimeArg(args, "--since=") is { } since ? $"after restarting itself; the bars were gone for {(DateTime.Now - since).TotalSeconds:0.0}s"
             : "after restarting itself";
