@@ -19,6 +19,9 @@ public sealed class AppHost : IDisposable
     private readonly List<IDisposable> _disposables = new();
     private AppSettings _settings = new();
     private ShellServices? _services;
+    private bool? _displayOn;
+    private DateTime? _displayOffAt;
+    private string _lastMonitors = "";
     private ShellMessageWindow? _messages;
     private IntPtr _explorerTaskbar;
     private bool _disposed;
@@ -45,7 +48,15 @@ public sealed class AppHost : IDisposable
         _messages.DisplayPowerChanged += (_, on) =>
         {
             Log.Info($"Display turned {(on ? "on" : "off")}.");
-            if (on)
+            bool? was = _displayOn;
+            _displayOn = on;
+            // Windows reports the current state as soon as we ask: that first "on" is no wake, and
+            // neither is a dimmed display brightening.
+            if (!on && was != false)
+                _displayOffAt = DateTime.Now;
+            else if (on && was is null)
+                CheckLayoutSoon("starting");
+            else if (on && was == false)
                 OnWake("display on");
         };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -100,11 +111,18 @@ public sealed class AppHost : IDisposable
         return disposable;
     }
 
+    public static string DescribeMonitors() => string.Join("; ", MonitorService.GetMonitors()
+        .Select(m => $"{m.DeviceName} {m.Bounds} @{m.Scale:0.##}x{(m.IsPrimary ? " primary" : "")}"));
+
     /// <summary>Creates/updates/removes monitor shells to match connected displays.</summary>
     private void SyncMonitors()
     {
         var monitors = MonitorService.GetMonitors();
-        Log.Info($"Monitors: {string.Join("; ", monitors.Select(m => $"{m.DeviceName} {m.Bounds} @{m.Scale:0.##}x{(m.IsPrimary ? " primary" : "")}"))}");
+        string description = DescribeMonitors();
+        Log.Info($"Monitors: {description}");
+        if (_lastMonitors.Length > 0 && description != _lastMonitors)
+            IssueLog.Add("DISPLAYS CHANGED", $"now {description}; before {_lastMonitors}");
+        _lastMonitors = description;
 
         // Every display gets its own top bar and dock.
         var targets = monitors.ToList();
@@ -162,6 +180,28 @@ public sealed class AppHost : IDisposable
         _lastWake = DateTime.UtcNow;
         IssueLog.LastWake = DateTime.Now;
         Log.Info($"Woke up ({source}); will re-check the layout.");
+        NoteWake();
+        CheckLayoutSoon("waking");
+    }
+
+    /// <summary>A minute after a wake, one issue log line on how iTask came through it.</summary>
+    private void NoteWake()
+    {
+        string slept = _displayOffAt is { } off ? $"screen was off for {IssueLog.DescribeSpan(DateTime.Now - off)}" : "woke up";
+        _displayOffAt = null;
+        HealthMonitor.ResetPeak();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!_disposed)
+                IssueLog.Add("WAKE", $"{slept}; still running a minute later (most GDI objects: {HealthMonitor.PeakGdi}).");
+        };
+        timer.Start();
+    }
+
+    private void CheckLayoutSoon(string after)
+    {
         foreach (var delay in new[] { 2, 8 })
         {
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(delay) };
@@ -170,7 +210,7 @@ public sealed class AppHost : IDisposable
                 timer.Stop();
                 if (_disposed)
                     return;
-                Log.Info($"Re-checking the layout {delay}s after waking.");
+                Log.Info($"Re-checking the layout {delay}s after {after}.");
                 _displayDebounce.Stop();
                 _displayDebounce.Start();
             };

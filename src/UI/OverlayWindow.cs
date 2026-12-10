@@ -114,6 +114,33 @@ public class OverlayWindow : Window
         Glass.SetShape(b, (float)GlassCornerRadius * dpi, dpi);
     }
 
+    private bool _closingOnPurpose;
+
+    /// <summary>iTask is quitting, so its windows may close.</summary>
+    public static bool AppClosing { get; set; }
+
+    /// <summary>The only way one of our windows closes; see <see cref="OnClosing"/>.</summary>
+    public new void Close()
+    {
+        _closingOnPurpose = true;
+        base.Close();
+    }
+
+    /// <summary>
+    /// Anything can post a close message to a window (Alt+F4, "close all" tools, taskkill). For the
+    /// bars that would be permanent, with the Windows taskbar still hidden, so only we may close them.
+    /// (WPF ignores Cancel when the whole app shuts down.)
+    /// </summary>
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closingOnPurpose || AppClosing)
+            return;
+        e.Cancel = true;
+        Log.Info($"{Title}: ignored a close message from outside.");
+        IssueLog.AddThrottled("CLOSE IGNORED", $"Something asked '{Title}' to close; kept it. In front: {WindowUtils.DescribeForeground()}", TimeSpan.FromMinutes(1));
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         Glass?.Close();
