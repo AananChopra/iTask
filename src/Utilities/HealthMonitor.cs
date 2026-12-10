@@ -34,6 +34,48 @@ public sealed class HealthMonitor : IDisposable
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
     private bool _disposed;
 
+    // "Is the UI thread still answering?": a message posted to it each second.
+    private readonly System.Windows.Threading.Dispatcher _ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    private int _unanswered;
+    private volatile bool _pinging;
+
+    private static int _peakGdi;
+
+    /// <summary>The highest GDI object count seen since <see cref="ResetPeak"/>.</summary>
+    public static int PeakGdi => _peakGdi;
+
+    public static void ResetPeak() => _peakGdi = 0;
+
+    /// <summary>One line of vital signs for the issue log.</summary>
+    public static string Snapshot()
+    {
+        using var self = Process.GetCurrentProcess();
+        return $"iTask: gdi={GetGuiResources(self.Handle, GR_GDIOBJECTS)} user={GetGuiResources(self.Handle, GR_USEROBJECTS)} " +
+               $"handles={self.HandleCount} memory={self.PrivateMemorySize64 / (1024 * 1024)}MB threads={self.Threads.Count}";
+    }
+
+    /// <summary>
+    /// Notes when the UI thread stopped answering (the bars would look frozen). Counts checks, not
+    /// time, so being suspended while the PC sleeps doesn't look like a freeze.
+    /// </summary>
+    private void CheckResponding()
+    {
+        if (_pinging)
+        {
+            if (++_unanswered == 4)
+            {
+                Log.Warn("The UI thread has not answered for 4 s.");
+                IssueLog.AddThrottled("FROZEN", $"The bars stopped responding for over 4 seconds. In front: {DescribeFront()}", TimeSpan.FromMinutes(1));
+            }
+            return;
+        }
+        if (_unanswered >= 4)
+            IssueLog.AddThrottled("UNFROZEN", $"The bars respond again after about {_unanswered} seconds.", TimeSpan.FromMinutes(1));
+        _unanswered = 0;
+        _pinging = true;
+        _ui.BeginInvoke(() => _pinging = false);
+    }
+
     /// <summary>Raised on the UI thread while iTask should restart; the argument says why.</summary>
     public event EventHandler<string>? Unhealthy;
 
@@ -51,6 +93,11 @@ public sealed class HealthMonitor : IDisposable
             using var self = Process.GetCurrentProcess();
             int gdi = (int)GetGuiResources(self.Handle, GR_GDIOBJECTS);
             int user = (int)GetGuiResources(self.Handle, GR_USEROBJECTS);
+
+            CheckResponding();
+            _peakGdi = Math.Max(_peakGdi, gdi);
+            if (self.PrivateMemorySize64 > 1024L * 1024 * 1024)
+                IssueLog.AddThrottled("HIGH MEMORY", "iTask is using more than 1 GB.", TimeSpan.FromHours(6));
 
             _history.Enqueue(gdi);
             while (_history.Count > HistoryLength)
@@ -93,7 +140,7 @@ public sealed class HealthMonitor : IDisposable
             if (gdi > RestartThreshold || user > RestartThreshold)
                 reason = $"GDI/USER objects near the Windows limit (gdi={gdi}, user={user})";
             else if (surging && startedUp)
-                reason = $"GDI objects surged to {gdi} within a second (mostly bitmaps {_surgeBitmaps})";
+                reason = $"GDI objects surged to {gdi} within a second (mostly bitmaps {_surgeBitmaps}; last seconds: {string.Join(",", _history.TakeLast(6))})";
             if (reason is not null)
                 Application.Current?.Dispatcher.BeginInvoke(() => Unhealthy?.Invoke(this, reason));
         }
@@ -123,7 +170,7 @@ public sealed class HealthMonitor : IDisposable
     }
 
     /// <summary>Every top-level window this process owns: class/title, visibility and position.</summary>
-    private static string DescribeOwnWindows()
+    public static string DescribeOwnWindows()
     {
         var sb = new StringBuilder();
         int self = Environment.ProcessId;

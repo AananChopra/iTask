@@ -71,6 +71,13 @@ public sealed class FlyoutHost : IDisposable
         if (monitor is null)
             return;
 
+        if (content is AppWindowsFlyout)
+        {
+            // Never taller than the room between its item and the far end of the screen (less the
+            // top bar's height and the menu's own padding); the list scrolls instead.
+            double room = placement == FlyoutPlacement.Below ? monitor.Bounds.Bottom - edge : edge - monitor.Bounds.Top;
+            content.MaxHeight = Math.Max(150, room / monitor.Scale - 60);
+        }
         var window = new FlyoutWindow(content, width);
         window.EnsureHandle();
         window.ApplyTheme(_theme);

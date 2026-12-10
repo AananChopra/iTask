@@ -11,13 +11,16 @@ namespace iTask;
 ///   iTask.exe                     run
 ///   iTask.exe --quit              ask the running instance to exit cleanly
 ///   iTask.exe --restore-taskbar   stop iTask (if running) and force the native taskbar back
+///   iTask.exe --guard <pid>       (internal) see CrashGuard
+///   iTask.exe --recovered         (internal) started by the guard after a crash
 ///   iTask.exe --restarted         (internal) started by a self-restart; waits for the old instance
 /// </summary>
 public partial class App : Application
 {
-    private const string InstanceMutexName = @"Local\iTask.SingleInstance";
+    internal const string InstanceMutexName = @"Local\iTask.SingleInstance";
     private const string QuitEventName = @"Local\iTask.Quit";
     private const string RestartedArg = "--restarted";
+    internal const string RecoveredArg = "--recovered";
 
     private readonly DateTime _startedAt = DateTime.UtcNow;
     private readonly Queue<DateTime> _recentErrors = new();
@@ -29,6 +32,7 @@ public partial class App : Application
     private bool _isRestart;
     private bool _restarting;
     private bool _restartDeclined;
+    private DateTime _restartAt;
 
     static App()
     {
@@ -70,6 +74,9 @@ public partial class App : Application
 
         RegisterCrashHandlers();
         ListenForQuitSignal();
+        IssueLog.Context = HealthMonitor.Snapshot;
+        if (_isRestart)
+            IssueLog.LastWake = TimeArg(args, "--wake=");
         MarkRunning();
 
         _host = new AppHost();
@@ -87,9 +94,27 @@ public partial class App : Application
             return;
         }
 
+        CrashGuard.Start();
+        NoteStart(args);
         _health = new HealthMonitor();
         _health.Unhealthy += (_, reason) => Restart(reason);
     }
+
+    /// <summary>One issue log line per start, so the diary shows every restart and what it was.</summary>
+    private void NoteStart(HashSet<string> args)
+    {
+        string why = args.Contains(RecoveredArg) ? "after a crash"
+            : !_isRestart ? "normal start"
+            : TimeArg(args, "--since=") is { } since ? $"after restarting itself; the bars were gone for {(DateTime.Now - since).TotalSeconds:0.0}s"
+            : "after restarting itself";
+        IssueLog.Add("START", $"iTask {GetType().Assembly.GetName().Version?.ToString(3)}, {why}. " +
+            $"Windows {Environment.OSVersion.Version}, PC on for {IssueLog.DescribeSpan(TimeSpan.FromMilliseconds(Environment.TickCount64))}. " +
+            $"Displays: {AppHost.DescribeMonitors()}");
+    }
+
+    private static DateTime? TimeArg(HashSet<string> args, string name) =>
+        args.FirstOrDefault(a => a.StartsWith(name, StringComparison.Ordinal)) is { } arg && long.TryParse(arg[name.Length..], out long ticks)
+            ? new DateTime(ticks, DateTimeKind.Local) : null;
 
     protected override void OnExit(ExitEventArgs e)
     {
@@ -100,13 +125,15 @@ public partial class App : Application
         _quitEvent?.Dispose();
         if (_instanceMutex is not null)
         {
+            CrashGuard.Stop(); // leaving on purpose
             ClearRunningMark(); // only the instance that owns the mutex made the mark
             _instanceMutex.ReleaseMutex();
             _instanceMutex.Dispose();
         }
         if (_restarting)
         {
-            try { Process.Start(Environment.ProcessPath!, RestartedArg); }
+            try { Process.Start(Environment.ProcessPath!, $"{RestartedArg} --since={_restartAt.Ticks}" +
+                (IssueLog.LastWake is { } wake ? $" --wake={wake.Ticks}" : "")); }
             catch (Exception ex) { Log.Error("Relaunch after restart failed", ex); }
         }
         base.OnExit(e);
@@ -133,9 +160,17 @@ public partial class App : Application
             return;
         }
         _restarting = true;
+        _restartAt = DateTime.Now;
         Log.Error($"Restarting iTask: {reason}.");
-        IssueLog.Add("RESTART", $"{reason}. In front: {WindowsIntegration.WindowUtils.DescribeForeground()}");
-        Dispatcher.BeginInvoke(() => Shutdown());
+        IssueLog.Add("RESTART", $"{reason}. In front: {WindowsIntegration.WindowUtils.DescribeForeground()}\n    our windows: {HealthMonitor.DescribeOwnWindows()}\n    displays: {AppHost.DescribeMonitors()}", withLog: true);
+        Dispatcher.BeginInvoke(Quit);
+    }
+
+    /// <summary>Ends iTask on purpose.</summary>
+    public static void Quit()
+    {
+        UI.OverlayWindow.AppClosing = true;
+        Current.Shutdown();
     }
 
     private static string RunningMarkPath => System.IO.Path.Combine(AppPaths.LocalDirectory, "running.mark");
@@ -180,8 +215,10 @@ public partial class App : Application
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         // Logging off / shutting down: put the taskbar setting back before we are torn down.
+        UI.OverlayWindow.AppClosing = true;
         _host?.Dispose();
         _host = null;
+        CrashGuard.Stop();
         ClearRunningMark(); // Windows may not let us reach OnExit
         base.OnSessionEnding(e);
     }
@@ -190,7 +227,7 @@ public partial class App : Application
     {
         _quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
         _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitEvent,
-            (_, _) => Dispatcher.BeginInvoke(() => Shutdown()), null, Timeout.Infinite, executeOnlyOnce: true);
+            (_, _) => Dispatcher.BeginInvoke(Quit), null, Timeout.Infinite, executeOnlyOnce: true);
     }
 
     private static bool SignalRunningInstanceToQuit()
@@ -221,7 +258,7 @@ public partial class App : Application
             // Keep the shell alive for recoverable UI errors instead of leaving the user with no taskbar.
             Log.Error("Unhandled UI exception", e.Exception);
             if (e.Exception is not OutOfMemoryException) // those end in a restart, which is recorded
-                IssueLog.AddThrottled("ERROR", $"{e.Exception.GetType().Name}: {e.Exception.Message}", TimeSpan.FromMinutes(10));
+                IssueLog.AddThrottled("ERROR", $"{Describe(e.Exception)}", TimeSpan.FromMinutes(10));
             e.Handled = true;
 
             // WPF reports a dead render target (usually GDI exhaustion) as OutOfMemoryException, and
@@ -235,7 +272,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             Log.Error("Fatal unhandled exception", e.ExceptionObject as Exception);
-            IssueLog.Add("CRASH", e.ExceptionObject is Exception ex ? $"{ex.GetType().Name}: {ex.Message}" : "unknown error");
+            IssueLog.Add("CRASH", e.ExceptionObject is Exception ex ? Describe(ex) : "unknown error", withLog: true);
             _host?.EmergencyRestore();
         };
 
@@ -247,6 +284,11 @@ public partial class App : Application
             e.SetObserved();
         };
     }
+
+    /// <summary>An exception with the first few places it came through.</summary>
+    private static string Describe(Exception ex) =>
+        $"{ex.GetType().Name}: {ex.Message}" +
+        string.Concat((ex.StackTrace ?? "").Split('\n').Take(5).Select(l => $"{Environment.NewLine}      {l.Trim()}"));
 
     /// <summary>Notes one UI error; true once 20 have landed within 10 seconds.</summary>
     private bool RecordErrorBurst()

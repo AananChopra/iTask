@@ -14,6 +14,15 @@ public static class Log
     public static void Error(string message, Exception? ex = null) =>
         Write("ERROR", ex is null ? message : $"{message}: {ex}");
 
+    private static readonly Queue<string> Last = new();
+
+    /// <summary>The last few lines written, for the issue log.</summary>
+    public static string[] Recent()
+    {
+        lock (Gate)
+            return Last.ToArray();
+    }
+
     private static void Write(string level, string message)
     {
         var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}";
@@ -22,6 +31,9 @@ public static class Log
         {
             lock (Gate)
             {
+                Last.Enqueue(line.Length <= 300 ? line.ReplaceLineEndings(" ") : line[..300].ReplaceLineEndings(" "));
+                while (Last.Count > 20)
+                    Last.Dequeue();
                 Directory.CreateDirectory(AppPaths.LocalDirectory);
                 var file = new FileInfo(AppPaths.LogFile);
                 if (file.Exists && file.Length > MaxBytes)

@@ -42,5 +42,5 @@ public partial class AppMenuFlyout : UserControl, IFlyoutContent
         ShellCommands.Launch("notepad.exe", $"\"{IssueLog.FilePath}\"");
     });
 
-    private void Quit_Click(object sender, RoutedEventArgs e) => Run(() => Application.Current.Shutdown());
+    private void Quit_Click(object sender, RoutedEventArgs e) => Run(() => App.Quit());
 }

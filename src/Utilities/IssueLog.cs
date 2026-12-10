@@ -22,7 +22,11 @@ public static class IssueLog
 
     private static readonly DateTime StartedAt = DateTime.Now;
 
-    public static void Add(string kind, string message)
+    /// <summary>iTask's vital signs, added to every entry (set once the app is up).</summary>
+    public static Func<string>? Context { get; set; }
+
+    /// <summary>With <paramref name="withLog"/>, the entry carries the last lines of the main log along.</summary>
+    public static void Add(string kind, string message, bool withLog = false)
     {
         try
         {
@@ -30,6 +34,9 @@ public static class IssueLog
                 ? $", {Describe(DateTime.Now - w)} after waking"
                 : "";
             var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {kind,-16} {message}  [running {Describe(DateTime.Now - StartedAt)}{woke}]";
+            line += DescribeContext();
+            if (withLog)
+                line += RecentLog();
             lock (Gate)
             {
                 Directory.CreateDirectory(AppPaths.LocalDirectory);
@@ -68,7 +75,25 @@ public static class IssueLog
 
     /// <summary>The user noticed something wrong: record what was going on right now.</summary>
     public static void UserReport() =>
-        Add("YOU FLAGGED THIS", $"In front: {WindowUtils.DescribeForeground()}");
+        Add("YOU FLAGGED THIS", $"In front: {WindowUtils.DescribeForeground()}\n    our windows: {HealthMonitor.DescribeOwnWindows()}", withLog: true);
+
+    private static string DescribeContext()
+    {
+        try { return Context?.Invoke() is { Length: > 0 } text ? $"{Environment.NewLine}    {text}" : ""; }
+        catch { return ""; }
+    }
+
+    private static string RecentLog()
+    {
+        try
+        {
+            return $"{Environment.NewLine}    just before, from the main log:" +
+                string.Concat(Log.Recent().Select(l => $"{Environment.NewLine}      {l}"));
+        }
+        catch { return ""; }
+    }
+
+    public static string DescribeSpan(TimeSpan t) => Describe(t);
 
     private static string Describe(TimeSpan t) =>
         t.TotalSeconds < 90 ? $"{(int)t.TotalSeconds}s"
