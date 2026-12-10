@@ -62,7 +62,7 @@ Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{autoprograms}\iTask"; Filename: "{app}\iTask.exe"
 
 [Registry]
-; The same value iTask Settings' "Start iTask when Windows starts" switch reads and writes.
+; iTask turns this into a sign-in task the first time it runs (see StartupRegistration.cs).
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "iTask"; \
     ValueData: """{app}\iTask.exe"""; Tasks: startup; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "iTask"; \
@@ -71,7 +71,13 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\iTask.exe"; Description: "Start iTask now"; Flags: nowait postinstall skipifsilent
 
+; Not starting with Windows: also remove the sign-in task iTask makes out of the Run value.
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""iTask sign-in ({username})"""; Tasks: not startup; \
+    Flags: runhidden
+
 [UninstallRun]
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""iTask sign-in ({username})"""; Flags: runhidden; \
+    RunOnceId: "DeleteSignInTask"
 ; Stops iTask (if running) and makes sure the Windows taskbar is back before the files go.
 Filename: "{app}\iTask.exe"; Parameters: "--restore-taskbar"; Flags: runhidden waituntilterminated; \
     RunOnceId: "RestoreTaskbar"
