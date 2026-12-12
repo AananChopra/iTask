@@ -47,6 +47,7 @@ public partial class SettingsWindow : Window
     {
         StartupSwitch.IsChecked = StartupRegistration.IsEnabled;
         FullScreenSwitch.IsChecked = S.TopBar.HideForFullScreen;
+        UpdatesSwitch.IsChecked = S.Shell.CheckForUpdates;
         (S.Dock.Visibility switch
         {
             DockVisibility.AlwaysVisible => ModeAlways,
@@ -112,6 +113,16 @@ public partial class SettingsWindow : Window
         _loading = true;
         StartupSwitch.IsChecked = StartupRegistration.IsEnabled;
         _loading = false;
+    }
+
+    private void Updates_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+        S.Shell.CheckForUpdates = UpdatesSwitch.IsChecked == true;
+        _service.Save(); // nothing on screen depends on it
+        if (S.Shell.CheckForUpdates)
+            iTask.Utilities.UpdateChecker.CheckSoon();
     }
 
     private void UpdateLabels()

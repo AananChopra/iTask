@@ -100,4 +100,6 @@ public sealed class ShellSettings
 {
     public bool HideNativeTaskbar { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+    /// <summary>Once a day, see whether a newer iTask is out on GitHub (only tells you, never installs).</summary>
+    public bool CheckForUpdates { get; set; } = true;
 }

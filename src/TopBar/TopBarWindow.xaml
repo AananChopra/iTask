@@ -19,7 +19,12 @@
 
             <!-- Left: iTask menu -->
             <Button x:Name="MenuButton" Style="{StaticResource BarButtonStyle}" Click="MenuButton_Click">
-                <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" FontSize="14" />
+                <Grid>
+                    <TextBlock Text="&#xE712;" FontFamily="{StaticResource IconFont}" FontSize="14" />
+                    <!-- A newer iTask is out (see the menu) -->
+                    <Ellipse x:Name="UpdateDot" Width="5" Height="5" Fill="{DynamicResource AccentFillBrush}"
+                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-5,0" Visibility="Collapsed" />
+                </Grid>
             </Button>
 
             <!-- Left: open apps -->

@@ -6,6 +6,7 @@ using iTask.ShellIntegration;
 using iTask.SystemInfo;
 using iTask.TopBar.Flyouts;
 using iTask.UI;
+using iTask.Utilities;
 using iTask.WindowsIntegration;
 
 namespace iTask.TopBar;
@@ -25,6 +26,8 @@ public partial class TopBarWindow : OverlayWindow
         if (glass)
             UseGlass();
         InitializeComponent();
+        UpdateChecker.Changed += OnUpdateChanged;
+        OnUpdateChanged(null, EventArgs.Empty);
         DataContext = services;
         BarContent.Height = settings.Height;
         BrightnessButton.DataContext = _brightness;
@@ -118,8 +121,12 @@ public partial class TopBarWindow : OverlayWindow
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, _services.Flyouts.OnBarMouseReleased);
     }
 
+    private void OnUpdateChanged(object? sender, EventArgs e) =>
+        UpdateDot.Visibility = UpdateChecker.Available is null ? Visibility.Collapsed : Visibility.Visible;
+
     protected override void OnClosed(EventArgs e)
     {
+        UpdateChecker.Changed -= OnUpdateChanged;
         _brightness.PropertyChanged -= OnStatusChanged;
         _services.Audio.PropertyChanged -= OnStatusChanged;
         _services.Battery.PropertyChanged -= OnStatusChanged;

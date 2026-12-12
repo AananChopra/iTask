@@ -98,6 +98,8 @@ public sealed class AppHost : IDisposable
             tray);
 
         SyncMonitors();
+        try { UpdateChecker.Start(() => _settings.Shell.CheckForUpdates); }
+        catch (Exception ex) { Log.Error("Update checker did not start", ex); } // never worth failing startup over
         _blackCheck.Tick += (_, _) => CheckForBlackBars();
         _blackCheck.Start();
 
@@ -345,6 +347,7 @@ public sealed class AppHost : IDisposable
 
         _displayDebounce.Stop();
         _blackCheck.Stop();
+        UpdateChecker.Stop();
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         foreach (var shell in _shells)
         {

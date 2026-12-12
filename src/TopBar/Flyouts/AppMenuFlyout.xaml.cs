@@ -15,7 +15,18 @@ public partial class AppMenuFlyout : UserControl, IFlyoutContent
     {
         _openSettings = openSettings;
         InitializeComponent();
+        if (UpdateChecker.Available is { } update)
+        {
+            UpdateItem.Content = new TextBlock { Text = $"Update available: {update.Version}", FontWeight = FontWeights.SemiBold };
+            UpdateItem.Visibility = UpdateSeparator.Visibility = Visibility.Visible;
+        }
     }
+
+    private void Update_Click(object sender, RoutedEventArgs e) => Run(() =>
+    {
+        if (UpdateChecker.Available is { } update)
+            ShellCommands.Launch(update.Url);
+    });
 
     public event EventHandler? CloseRequested;
     public event EventHandler? ContentChanged { add { } remove { } }

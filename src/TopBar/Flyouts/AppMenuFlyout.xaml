@@ -2,6 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel>
+        <Button x:Name="UpdateItem" Style="{StaticResource FlyoutItemStyle}" Visibility="Collapsed" Click="Update_Click" />
+        <Border x:Name="UpdateSeparator" Style="{StaticResource FlyoutSeparator}" Visibility="Collapsed" />
         <Button Style="{StaticResource FlyoutItemStyle}" Content="iTask Settings…" Click="ITaskSettings_Click" />
         <Border Style="{StaticResource FlyoutSeparator}" />
         <Button Style="{StaticResource FlyoutItemStyle}" Content="Windows Settings" Click="WindowsSettings_Click" />

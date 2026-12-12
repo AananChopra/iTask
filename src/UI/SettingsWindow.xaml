@@ -51,6 +51,16 @@
                                        Text="Games, videos and other full-screen apps get the whole screen." />
                         </StackPanel>
                     </DockPanel>
+                    <Border Style="{StaticResource SettingsRowSeparator}" />
+                    <DockPanel Style="{StaticResource SettingsRow}" Margin="14,8">
+                        <ToggleButton x:Name="UpdatesSwitch" DockPanel.Dock="Right" Style="{StaticResource FlyoutSwitchStyle}"
+                                      VerticalAlignment="Center" Checked="Updates_Changed" Unchecked="Updates_Changed" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Check for updates" />
+                            <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Text="Once a day iTask asks GitHub if there's a newer version, and says so in the top-left menu. It never installs anything by itself." />
+                        </StackPanel>
+                    </DockPanel>
                 </StackPanel>
             </Border>
 

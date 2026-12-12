@@ -59,6 +59,7 @@ every display gets its own top bar and dock. each dock hides based on what's on 
 `···` at the top left, then **itask settings**. it's a normal window, shows up in the dock, comes to the front when you click it, all that. stuff applies instantly, no save button:
 
 - start itask when windows starts (it skips the long wait windows gives normal startup apps)
+- check for updates (on by default). once a day itask asks github if there's a newer version, and if there is, the `···` menu gets a little dot and an **update available** item that opens the download page. it never downloads or installs anything by itself, and the only thing it sends is a normal web request
 - dock mode, icon size, magnification (or turn magnification off)
 - show or hide each thing in the top bar (open apps, hidden icons, wifi, sound, brightness, battery, date, time)
 
@@ -146,6 +147,12 @@ installer/
 ```
 
 ## release notes
+
+### 0.1.12
+
+- **update notifications.** from this version on, itask tells you when a newer one is out: a dot on the `···` menu and an **update available** item that takes you to the download. it checks github once a day and never installs anything by itself. you can turn it off in itask settings
+
+if you're on 0.1.11 or older you won't get the notice, so grab this one by hand. every update after it, itask will point you to.
 
 ### 0.1.11
 
