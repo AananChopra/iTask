@@ -42,7 +42,7 @@ every display gets its own top bar and dock. each dock hides based on what's on 
 
 `···` at the top left, then **itask settings**. it's a normal window, shows up in the dock, comes to the front when you click it, all that. stuff applies instantly, no save button:
 
-- start itask when windows starts
+- start itask when windows starts (it skips the long wait windows gives normal startup apps)
 - dock mode, icon size, magnification (or turn magnification off)
 - show or hide each thing in the top bar (open apps, hidden icons, wifi, sound, brightness, battery, date, time)
 
@@ -127,6 +127,21 @@ installer/
   build.ps1           publish + build the installers in one go
 ```
 
+## release notes
+
+### 0.1.11
+
+installs right over the top and keeps your settings.
+
+- **the bars going black or empty after sleep.** sometimes after waking the dock or top bar came back black, or empty with clicks going straight through it, until you opened another app. now itask redraws everything after every wake, and checks its own bars every few seconds so it can fix a broken one by itself (the issue log says when it does). itask also draws everything without the graphics chip now, which is what fixed the dock's old blank-after-sleep problem
+- **faster start when you turn your laptop on.** windows holds normal startup apps back for a while after you sign in. itask now starts from its own sign-in task instead, which skips most of that wait (on my laptop the bars show up about 30 seconds after signing in instead of about 50). no admin needed, and the switch in itask settings still turns it on and off
+- **less memory.** itask starts at about 60 mb instead of 160. on one machine it grew to over 1.5 gb while a game was running; if it ever gets past 1.5 gb it restarts itself, never while a fullscreen game is in front
+- the issue log notes when memory climbs, so leaks are easy to spot
+
+heads up: if the dock feels less smooth on battery, check your screen's refresh rate. lots of laptops drop from 120/165 hz to 60 hz on battery, and that's what you're feeling, not itask
+
+older versions: see [releases](https://github.com/AananChopra/iTask/releases).
+
 ## what's next
 
 - signing the installer so windows stops side-eyeing it
@@ -136,3 +151,7 @@ installer/
 
 - [ManagedShell](https://github.com/cairoshell/ManagedShell) (apache 2.0) does the heavy lifting for tray icons and window tracking
 - dock magnification is ported from a react macos dock component
+
+## found a bug?
+
+reach out at aanan@seinexa.ai. the issue log (`···` at the top left, then **open issue log**) helps a ton if you can paste it in, just skim it first since it has the titles of your open windows
