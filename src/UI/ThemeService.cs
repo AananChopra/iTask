@@ -80,7 +80,7 @@ public sealed class ThemeService : IDisposable
         res["AccentFillBrush"] = Brush(IsDark ? Color.FromRgb(0x0A, 0x84, 0xFF) : Color.FromRgb(0x00, 0x7A, 0xFF), 1.0);
         res["SliderTrackBrush"] = Brush(ink, IsDark ? 0.18 : 0.12);
         res["SwitchOffBrush"] = Brush(ink, IsDark ? 0.22 : 0.16);
-        res["TopBarTintBrush"] = Brush(surface, TopBarBackdrop == BackdropKind.Solid ? 1.0 : Clamp(_appearance.TopBarOpacity));
+        res["TopBarTintBrush"] = Brush(surface, TopBarBackdrop == BackdropKind.Solid ? 1.0 : Math.Max(1 / 255.0, Clamp(_appearance.TopBarOpacity))); // never fully clear: then clicks would pass through the bar
         res["MenuBackgroundBrush"] = Brush(IsDark ? Color.FromRgb(0x2C, 0x2C, 0x2C) : Color.FromRgb(0xF9, 0xF9, 0xF9), 1.0);
         res["MenuBorderBrush"] = Brush(Colors.Black, IsDark ? 0.45 : 0.10);
         res["MenuHoverBrush"] = Brush(ink, IsDark ? 0.08 : 0.05);
