@@ -40,6 +40,8 @@ public sealed class HealthMonitor : IDisposable
     private volatile bool _pinging;
 
     private static int _peakGdi;
+    private int _memoryStepLogged;
+    private const long RestartMemoryMb = 1536;
 
     /// <summary>The highest GDI object count seen since <see cref="ResetPeak"/>.</summary>
     public static int PeakGdi => _peakGdi;
@@ -96,8 +98,13 @@ public sealed class HealthMonitor : IDisposable
 
             CheckResponding();
             _peakGdi = Math.Max(_peakGdi, gdi);
-            if (self.PrivateMemorySize64 > 1024L * 1024 * 1024)
-                IssueLog.AddThrottled("HIGH MEMORY", "iTask is using more than 1 GB.", TimeSpan.FromHours(6));
+            long memoryMb = self.PrivateMemorySize64 / (1024 * 1024);
+            int memoryStep = (int)(memoryMb / 250);
+            if (memoryMb >= 500 && memoryStep > _memoryStepLogged)
+            {
+                _memoryStepLogged = memoryStep;
+                IssueLog.Add("MEMORY", $"iTask is up to {memoryMb} MB. In front: {DescribeFront()}");
+            }
 
             _history.Enqueue(gdi);
             while (_history.Count > HistoryLength)
@@ -139,6 +146,8 @@ public sealed class HealthMonitor : IDisposable
             string? reason = null;
             if (gdi > RestartThreshold || user > RestartThreshold)
                 reason = $"GDI/USER objects near the Windows limit (gdi={gdi}, user={user})";
+            else if (self.PrivateMemorySize64 / (1024 * 1024) > RestartMemoryMb && !FullscreenInFront())
+                reason = $"memory reached {self.PrivateMemorySize64 / (1024 * 1024)} MB";
             else if (surging && startedUp)
                 reason = $"GDI objects surged to {gdi} within a second (mostly bitmaps {_surgeBitmaps}; last seconds: {string.Join(",", _history.TakeLast(6))})";
             if (reason is not null)
@@ -154,6 +163,13 @@ public sealed class HealthMonitor : IDisposable
     {
         _disposed = true;
         _timer.Dispose();
+    }
+
+    /// <summary>A restart shows the Windows taskbar for a moment; never do that over a game.</summary>
+    private static bool FullscreenInFront()
+    {
+        var fg = GetForegroundWindow();
+        return fg != IntPtr.Zero && iTask.WindowsIntegration.WindowUtils.IsFullscreenOn(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST));
     }
 
     /// <summary>The foreground window and its rectangle, to see what the user was doing.</summary>
