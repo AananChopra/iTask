@@ -6,22 +6,33 @@ it sits on top of explorer instead of replacing it, so start, alt+tab, win+r, no
 
 > the code lives on the `dev` branch. `main` is just this readme.
 
+![itask on a windows 11 desktop: top bar up top, dock at the bottom](docs/screenshots/desktop.jpg)
+
 ## what you get
 
 ### top bar
 
+![the top bar](docs/screenshots/top-bar.png)
+
 - the apps you have open, on the left. click one to jump to it, click again to minimize, right click to see its windows
-- wifi, sound, brightness and battery on the right, each with its own little frosted glass dropdown (like on a mac)
-  - **wifi**: turn it on/off, see what's nearby, connect to networks you've saved
-  - **sound**: volume slider, mute, switch where the sound goes (speakers, headphones, your monitor, whatever)
-  - **brightness**: works on your laptop screen and on external monitors too (anything that supports ddc/ci, which is most of them)
-  - **battery**: how much you've got, if it's charging, time left, battery saver
-- the little arrow opens your hidden tray icons. they still work, clicks go straight to the real apps
-- date and time like `28th September 13:17`. click it and you get a calendar
-- the `···` at the top left has itask settings, windows settings, task manager and quit
 - maximized windows stop right under the bar, they never slide under it
+- date and time like `12th December 18:34`
+
+each thing on the right opens its own little frosted glass dropdown, like on a mac.
+
+| | |
+|---|---|
+| ![wifi dropdown](docs/screenshots/wifi.png) | **wifi**: turn it on/off, see what's nearby, connect to networks you've saved |
+| ![sound dropdown](docs/screenshots/sound.png) | **sound**: volume slider, mute, and switch where the sound goes (speakers, headphones, your monitor, whatever) |
+| ![brightness dropdown](docs/screenshots/brightness.png) | **brightness**: works on your laptop screen and on external monitors too (anything that supports ddc/ci, which is most of them) |
+| ![battery dropdown](docs/screenshots/battery.png) | **battery**: how much you've got, if it's charging, time left, battery saver |
+| ![calendar dropdown](docs/screenshots/calendar.png) | **calendar**: click the date and time |
+| ![hidden tray icons](docs/screenshots/tray.png) | **hidden icons**: the little arrow opens your tray icons. they still work, clicks go straight to the real apps |
+| ![the itask menu](docs/screenshots/menu.png) | **the `···` menu**: itask settings, windows settings, task manager, and a way to flag a problem the second you see it |
 
 ### dock
+
+![the dock magnifying under the cursor](docs/screenshots/dock-magnify.png)
 
 - your running apps, grouped per app, with nice sharp icons
 - hover magnification, a little bounce when you click, dots under running apps
@@ -30,9 +41,14 @@ it sits on top of explorer instead of replacing it, so start, alt+tab, win+r, no
   - **hide over full-size apps** (the default): hangs out on the desktop and over normal windows, slides away when an app goes fullscreen or maximized
   - **auto-hide**: stays out of the way until you want it
 - when it's hidden, shove your cursor against the bottom edge of the screen and it pops back up
-- click to focus or minimize. got more than one window of the same app (say two edge windows)? clicking shows a list so you pick which one. right click always shows the list, with close. loads of windows? it scrolls
 - got a ton of apps open or a small screen? the icons shrink so everything fits
 - playing a game or watching something fullscreen? both bars get out of the way, even if the game is in a framed window that's as big as the screen. alt+tab out and they come right back
+
+### pick a window
+
+![choosing between two file explorer windows](docs/screenshots/window-picker.png)
+
+got more than one window of the same app (say two edge windows)? click its icon and pick which one. right click always shows the list, with close. loads of windows? it scrolls
 
 ### multiple displays
 
@@ -45,6 +61,8 @@ every display gets its own top bar and dock. each dock hides based on what's on 
 - start itask when windows starts (it skips the long wait windows gives normal startup apps)
 - dock mode, icon size, magnification (or turn magnification off)
 - show or hide each thing in the top bar (open apps, hidden icons, wifi, sound, brightness, battery, date, time)
+
+<img src="docs/screenshots/settings.png" alt="itask settings" width="420">
 
 everything gets saved to `%APPDATA%\iTask\settings.json` if you ever wanna poke at it by hand (restart itask after editing it yourself).
 
