@@ -41,6 +41,14 @@ public partial class App : Application
         // faster than the display.
         System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(
             typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata { DefaultValue = 240 });
+
+        // Draw everything in software. WPF's graphics-chip path broke after waking from sleep: the
+        // dock leaked hundreds of its own bitmaps (gone since only the dock went software, in 0.1.7),
+        // the top bar sometimes came back solid black, and memory climbed by hundreds of MB an hour
+        // while a game had the chip. Our windows are small and mostly still; the frosted glass is
+        // drawn by Windows either way. ITASK_HWRENDER=1 switches the chip back on, to compare.
+        if (Environment.GetEnvironmentVariable("ITASK_HWRENDER") != "1")
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -100,6 +108,7 @@ public partial class App : Application
         Task.Run(Configuration.StartupRegistration.Migrate);
         _health = new HealthMonitor();
         _health.Unhealthy += (_, reason) => Restart(reason);
+        _host.Unhealthy += (_, reason) => Restart(reason);
     }
 
     /// <summary>

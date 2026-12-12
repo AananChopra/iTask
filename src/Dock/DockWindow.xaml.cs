@@ -550,17 +550,6 @@ public partial class DockWindow : OverlayWindow
             AppWindowsFlyout.MenuWidth, FlyoutPlacement.Above);
     }
 
-    protected override void OnSourceInitialized(EventArgs e)
-    {
-        base.OnSourceInitialized(e);
-        // Every runaway of graphics objects so far has been hundreds of bitmaps exactly the size of
-        // this window, nearly always just after waking: the graphics chip's hand-back appears to leave
-        // WPF's hardware path for this per-pixel transparent window broken. Draw it in software (it's
-        // small), which has no device to lose. Set ITASK_HWDOCK=1 to compare.
-        if (Environment.GetEnvironmentVariable("ITASK_HWDOCK") != "1" && Source?.CompositionTarget is { } target)
-            target.RenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-    }
-
     protected override void OnPreviewMouseUp(MouseButtonEventArgs e)
     {
         base.OnPreviewMouseUp(e);

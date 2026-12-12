@@ -5,6 +5,7 @@ using iTask.ShellIntegration;
 using iTask.TopBar;
 using iTask.Utilities;
 using iTask.WindowsIntegration;
+using static iTask.WindowsIntegration.NativeMethods;
 
 namespace iTask.UI;
 
@@ -262,6 +263,49 @@ public sealed class MonitorShell : IDisposable
         if (!hide)
             Layout();
     }
+
+    /// <summary>
+    /// Which of this display's bars shows up solid black on screen right now, or null. Only bars that
+    /// should be visible and are what's really on top at their middle (nothing else covering them).
+    /// </summary>
+    public string? FindBlackBar()
+    {
+        if (_disposed || _hiddenForFullscreen)
+            return null;
+        foreach (var (window, name, rect) in new (OverlayWindow, string, RECT?)[]
+                 {
+                     (_topBar, "top bar", GetWindowRect(_topBar.Handle, out var t) ? t : null),
+                     (_dock, "dock", _dock.PanelScreenRect is { Width: > 0 } p ? p : null),
+                 })
+        {
+            if (!window.IsVisible || rect is not { } r || r.Width <= 0)
+                continue;
+            var middle = new POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
+            var hit = GetAncestor(WindowFromPoint(middle), GA_ROOT);
+            if (hit == IntPtr.Zero || !WindowUtils.IsOwnWindow(hit))
+                continue;
+            if (BlackCheck.BlackShare(r) is > 0.9 and var share)
+                return $"{name} on {Monitor.DeviceName} ({share:P0} black, {r})";
+        }
+        return null;
+    }
+
+    /// <summary>Asks both bars to draw themselves again from scratch.</summary>
+    public void Repaint()
+    {
+        foreach (OverlayWindow w in new OverlayWindow[] { _topBar, _dock })
+        {
+            if (!w.IsVisible)
+                continue;
+            w.InvalidateVisual();
+            w.UpdateLayout();
+            InvalidateRect(w.Handle, IntPtr.Zero, true);
+        }
+        Layout();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
 
     private void OnThemeChanged(object? sender, EventArgs e) => ApplyTheme();
 

@@ -22,6 +22,11 @@ public sealed class AppHost : IDisposable
     private bool? _displayOn;
     private DateTime? _displayOffAt;
     private string _lastMonitors = "";
+    private readonly DispatcherTimer _blackCheck = new() { Interval = TimeSpan.FromSeconds(15) };
+    private int _blackStrikes;
+
+    /// <summary>iTask should restart; the argument says why.</summary>
+    public event EventHandler<string>? Unhealthy;
     private ShellMessageWindow? _messages;
     private IntPtr _explorerTaskbar;
     private bool _disposed;
@@ -93,6 +98,8 @@ public sealed class AppHost : IDisposable
             tray);
 
         SyncMonitors();
+        _blackCheck.Tick += (_, _) => CheckForBlackBars();
+        _blackCheck.Start();
 
         // Hide the Windows taskbar only once our bars have drawn their first frame (they appear
         // over it, as topmost windows), so there's never a moment of bare desktop in between.
@@ -211,10 +218,44 @@ public sealed class AppHost : IDisposable
                 if (_disposed)
                     return;
                 Log.Info($"Re-checking the layout {delay}s after {after}.");
+                CheckForBlackBars();
                 _displayDebounce.Stop();
                 _displayDebounce.Start();
             };
             timer.Start();
+        }
+    }
+
+    /// <summary>
+    /// After some wakes a bar came back solid black while iTask saw nothing wrong. Look at the screen:
+    /// the first time, log it and ask the bars to draw again; if one is still black next time, restart.
+    /// </summary>
+    private void CheckForBlackBars()
+    {
+        if (_disposed || _displayOn == false || !BlackCheck.DesktopIsOurs())
+            return;
+        string? black = null;
+        foreach (var shell in _shells)
+            black ??= shell.FindBlackBar();
+        if (black is null)
+        {
+            if (_blackStrikes > 0)
+                IssueLog.Add("BLACK BAR FIXED", "Drawing the bars again worked.");
+            _blackStrikes = 0;
+            return;
+        }
+        _blackStrikes++;
+        Log.Warn($"Black bar on screen: {black} (strike {_blackStrikes}).");
+        if (_blackStrikes == 1)
+        {
+            IssueLog.Add("BLACK BAR", $"The {black} is solid black on screen; drawing the bars again. " +
+                $"In front: {WindowUtils.DescribeForeground()}\n    our windows: {HealthMonitor.DescribeOwnWindows()}", withLog: true);
+            foreach (var shell in _shells)
+                shell.Repaint();
+        }
+        else if (_blackStrikes == 2)
+        {
+            Unhealthy?.Invoke(this, $"the {black} stayed black after drawing it again");
         }
     }
 
@@ -294,6 +335,7 @@ public sealed class AppHost : IDisposable
         _disposed = true;
 
         _displayDebounce.Stop();
+        _blackCheck.Stop();
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         foreach (var shell in _shells)
         {
