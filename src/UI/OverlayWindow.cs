@@ -96,6 +96,29 @@ public class OverlayWindow : Window
         }
     }
 
+    /// <summary>The glass window underneath, if any (zero otherwise).</summary>
+    public IntPtr GlassHandle => Glass?.Handle ?? IntPtr.Zero;
+
+    /// <summary>
+    /// Makes WPF paint the whole window again and hand it to Windows. A per-pixel transparent window
+    /// can lose what it showed (seen after waking: the bar went empty and clicks fell through to the
+    /// glass) while WPF thinks nothing changed, so it would never repaint on its own. A tiny opacity
+    /// change of the root dirties everything. With <paramref name="nudge"/>, also resizes by a pixel
+    /// and back, which rebuilds the window's surface (what opening another app used to do).
+    /// </summary>
+    public void ForceRedraw(bool nudge = false)
+    {
+        if (Handle == IntPtr.Zero || !IsVisible || Content is not UIElement root)
+            return;
+        root.Opacity = root.Opacity >= 1 ? 0.999 : 1;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () => root.Opacity = 1);
+        if (nudge && _bounds is { } b)
+        {
+            SetWindowPos(Handle, HWND_TOPMOST, b.Left, b.Top, b.Width, b.Height - 1, SWP_NOACTIVATE);
+            SetWindowPos(Handle, HWND_TOPMOST, b.Left, b.Top, b.Width, b.Height, SWP_NOACTIVATE);
+        }
+    }
+
     /// <summary>Tint/border/sheen the glass draws over its blur (null = plain blur, tint drawn by WPF).</summary>
     protected virtual GlassStyle? GetGlassStyle(ThemeService theme) => null;
 

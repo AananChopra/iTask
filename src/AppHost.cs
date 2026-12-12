@@ -22,7 +22,7 @@ public sealed class AppHost : IDisposable
     private bool? _displayOn;
     private DateTime? _displayOffAt;
     private string _lastMonitors = "";
-    private readonly DispatcherTimer _blackCheck = new() { Interval = TimeSpan.FromSeconds(15) };
+    private readonly DispatcherTimer _blackCheck = new() { Interval = TimeSpan.FromSeconds(5) };
     private int _blackStrikes;
 
     /// <summary>iTask should restart; the argument says why.</summary>
@@ -218,6 +218,9 @@ public sealed class AppHost : IDisposable
                 if (_disposed)
                     return;
                 Log.Info($"Re-checking the layout {delay}s after {after}.");
+                // Don't wait to find a bar broken: after waking, have everything drawn afresh.
+                foreach (var shell in _shells)
+                    shell.Repaint();
                 CheckForBlackBars();
                 _displayDebounce.Stop();
                 _displayDebounce.Start();
@@ -227,8 +230,9 @@ public sealed class AppHost : IDisposable
     }
 
     /// <summary>
-    /// After some wakes a bar came back solid black while iTask saw nothing wrong. Look at the screen:
-    /// the first time, log it and ask the bars to draw again; if one is still black next time, restart.
+    /// After some wakes a bar came back black, or empty and ignoring clicks, while iTask saw nothing
+    /// wrong (opening any app fixed it). Look at the screen every few seconds: draw the bars again,
+    /// then rebuild their surfaces, and restart only if that didn't help either.
     /// </summary>
     private void CheckForBlackBars()
     {
@@ -236,26 +240,31 @@ public sealed class AppHost : IDisposable
             return;
         string? black = null;
         foreach (var shell in _shells)
-            black ??= shell.FindBlackBar();
+            black ??= shell.FindBrokenBar();
         if (black is null)
         {
             if (_blackStrikes > 0)
-                IssueLog.Add("BLACK BAR FIXED", "Drawing the bars again worked.");
+                IssueLog.Add("BAR FIXED", $"Back to normal after {(_blackStrikes == 1 ? "drawing it again" : "rebuilding its surface")}.");
             _blackStrikes = 0;
             return;
         }
         _blackStrikes++;
-        Log.Warn($"Black bar on screen: {black} (strike {_blackStrikes}).");
+        Log.Warn($"Broken bar on screen: {black} (strike {_blackStrikes}).");
         if (_blackStrikes == 1)
         {
-            IssueLog.Add("BLACK BAR", $"The {black} is solid black on screen; drawing the bars again. " +
+            IssueLog.Add("BROKEN BAR", $"The {black}; drawing the bars again. " +
                 $"In front: {WindowUtils.DescribeForeground()}\n    our windows: {HealthMonitor.DescribeOwnWindows()}", withLog: true);
             foreach (var shell in _shells)
                 shell.Repaint();
         }
         else if (_blackStrikes == 2)
         {
-            Unhealthy?.Invoke(this, $"the {black} stayed black after drawing it again");
+            foreach (var shell in _shells)
+                shell.Repaint(nudge: true);
+        }
+        else if (_blackStrikes == 3)
+        {
+            Unhealthy?.Invoke(this, $"the {black}, even after drawing it again and rebuilding it");
         }
     }
 

@@ -265,10 +265,11 @@ public sealed class MonitorShell : IDisposable
     }
 
     /// <summary>
-    /// Which of this display's bars shows up solid black on screen right now, or null. Only bars that
-    /// should be visible and are what's really on top at their middle (nothing else covering them).
+    /// Which of this display's bars is broken on screen right now, or null: empty (the point in its
+    /// middle, which it paints, lands on its glass instead: what's drawn is gone and clicks fall
+    /// through) or solid black. Only bars that should be visible and aren't covered by anything else.
     /// </summary>
-    public string? FindBlackBar()
+    public string? FindBrokenBar()
     {
         if (_disposed || _hiddenForFullscreen)
             return null;
@@ -282,7 +283,9 @@ public sealed class MonitorShell : IDisposable
                 continue;
             var middle = new POINT { X = (r.Left + r.Right) / 2, Y = (r.Top + r.Bottom) / 2 };
             var hit = GetAncestor(WindowFromPoint(middle), GA_ROOT);
-            if (hit == IntPtr.Zero || !WindowUtils.IsOwnWindow(hit))
+            if (hit != IntPtr.Zero && hit == window.GlassHandle)
+                return $"{name} on {Monitor.DeviceName} is empty (clicks reach its glass, {r})";
+            if (hit != window.Handle)
                 continue;
             if (BlackCheck.BlackShare(r) is > 0.9 and var share)
                 return $"{name} on {Monitor.DeviceName} ({share:P0} black, {r})";
@@ -290,22 +293,14 @@ public sealed class MonitorShell : IDisposable
         return null;
     }
 
-    /// <summary>Asks both bars to draw themselves again from scratch.</summary>
-    public void Repaint()
+    /// <summary>Makes both bars draw themselves again from scratch (see <see cref="OverlayWindow.ForceRedraw"/>).</summary>
+    public void Repaint(bool nudge = false)
     {
-        foreach (OverlayWindow w in new OverlayWindow[] { _topBar, _dock })
-        {
-            if (!w.IsVisible)
-                continue;
-            w.InvalidateVisual();
-            w.UpdateLayout();
-            InvalidateRect(w.Handle, IntPtr.Zero, true);
-        }
-        Layout();
+        if (_disposed)
+            return;
+        _topBar.ForceRedraw(nudge);
+        _dock.ForceRedraw(nudge);
     }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
 
     private void OnThemeChanged(object? sender, EventArgs e) => ApplyTheme();
 
