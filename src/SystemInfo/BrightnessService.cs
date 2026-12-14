@@ -14,12 +14,23 @@ public sealed class BrightnessService : IDisposable
 {
     private readonly PanelBrightness _panel = new();
     private readonly Dictionary<string, DdcBrightness> _external = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RoutedBrightness> _routed = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The brightness control for the display with GDI name <paramref name="deviceName"/> (e.g. \\.\DISPLAY1).</summary>
+    /// <summary>
+    /// The brightness control for the display with GDI name <paramref name="deviceName"/> (e.g.
+    /// \\.\DISPLAY1). It keeps deciding between the laptop panel and DDC/CI as things change: right
+    /// after signing in, Windows' panel brightness can take a while to answer, and a control fixed
+    /// at that moment left the laptop with no brightness icon at all.
+    /// </summary>
     public DisplayBrightness For(string deviceName)
     {
-        if (_panel.HasBrightness && _panel.Controls(deviceName))
-            return _panel;
+        if (!_routed.TryGetValue(deviceName, out var routed))
+            _routed[deviceName] = routed = new RoutedBrightness(_panel, () => Ddc(deviceName), deviceName);
+        return routed;
+    }
+
+    private DdcBrightness Ddc(string deviceName)
+    {
         if (!_external.TryGetValue(deviceName, out var ddc))
             _external[deviceName] = ddc = new DdcBrightness(deviceName);
         return ddc;
@@ -44,6 +55,51 @@ public sealed class BrightnessService : IDisposable
     }
 }
 
+/// <summary>One display's brightness: the laptop panel when that's this display, else DDC/CI.</summary>
+internal sealed class RoutedBrightness : DisplayBrightness
+{
+    private readonly PanelBrightness _panel;
+    private readonly Func<DdcBrightness> _ddcFactory;
+    private readonly string _deviceName;
+    private DdcBrightness? _ddc;
+
+    public RoutedBrightness(PanelBrightness panel, Func<DdcBrightness> ddcFactory, string deviceName)
+    {
+        _panel = panel;
+        _ddcFactory = ddcFactory;
+        _deviceName = deviceName;
+        _panel.PropertyChanged += (_, _) => Sync();
+        Sync();
+    }
+
+    private DisplayBrightness Current
+    {
+        get
+        {
+            if (_panel.HasBrightness && _panel.Controls(_deviceName))
+                return _panel;
+            if (_ddc is null)
+            {
+                _ddc = _ddcFactory();
+                _ddc.PropertyChanged += (_, _) => Sync();
+            }
+            return _ddc;
+        }
+    }
+
+    private void Sync()
+    {
+        var current = Current;
+        HasBrightness = current.HasBrightness;
+        Brightness = current.Brightness;
+        Publish();
+    }
+
+    public override void SetBrightness(int percent) => Current.SetBrightness(percent);
+
+    public override void Refresh() => Current.Refresh();
+}
+
 /// <summary>
 /// Built-in panel via WMI (root\WMI, WmiMonitorBrightness / WmiMonitorBrightnessMethods). Only the
 /// internal panel (and rare externals) expose this.
@@ -54,9 +110,27 @@ internal sealed class PanelBrightness : DisplayBrightness, IDisposable
     private readonly ManagementEventWatcher? _watcher;
     private string? _instance;
 
+    private DispatcherTimer? _retry;
+
     public PanelBrightness()
     {
         Refresh();
+        if (!HasBrightness)
+        {
+            // Started straight after signing in, Windows may not answer yet: keep asking for 2 minutes.
+            int tries = 0;
+            _retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _retry.Tick += (_, _) =>
+            {
+                Refresh();
+                if (HasBrightness || ++tries >= 40)
+                {
+                    _retry!.Stop();
+                    Log.Info(HasBrightness ? $"Laptop screen brightness became available after {tries * 3} s." : "No laptop screen brightness (checked for 2 minutes).");
+                }
+            };
+            _retry.Start();
+        }
         try
         {
             _watcher = new ManagementEventWatcher(new ManagementScope(@"root\WMI"),
@@ -133,6 +207,7 @@ internal sealed class PanelBrightness : DisplayBrightness, IDisposable
 
     public void Dispose()
     {
+        _retry?.Stop();
         try { _watcher?.Stop(); } catch { /* already stopped */ }
         _watcher?.Dispose();
     }
