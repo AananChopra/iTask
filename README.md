@@ -148,6 +148,10 @@ installer/
 
 ## release notes
 
+### 0.1.13
+
+- **brightness icon going missing.** since 0.1.9 itask starts the second you sign in, and on some laptops windows isn't ready to report the screen's brightness that early, so the brightness icon just didn't show up. now itask keeps asking for a couple of minutes and the icon appears as soon as windows answers
+
 ### 0.1.12
 
 - **update notifications.** from this version on, itask tells you when a newer one is out: a dot on the `···` menu and an **update available** item that takes you to the download. it checks github once a day and never installs anything by itself. you can turn it off in itask settings
