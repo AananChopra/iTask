@@ -14,13 +14,8 @@ public static class AppIconProvider
     private const int Size = 256;
     private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    public static ImageSource? Get(string? appUserModelId, string? exePath, uint? processId)
+    public static ImageSource? Get(string? appUserModelId, string? exePath)
     {
-        // Packaged desktop apps (WhatsApp, Claude, …) often have no window-level AUMID, but their
-        // process knows its package identity — and that's what Start's icon is keyed by.
-        if (string.IsNullOrEmpty(appUserModelId) && processId is { } pid)
-            appUserModelId = PackagedAppId(pid);
-
         var key = $"{appUserModelId}|{exePath}";
         if (Cache.TryGetValue(key, out var cached))
             return cached;
@@ -72,7 +67,7 @@ public static class AppIconProvider
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(IntPtr icon);
 
-    private static string? PackagedAppId(uint processId)
+    internal static string? PackagedAppId(uint processId)
     {
         var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
         if (process == IntPtr.Zero)

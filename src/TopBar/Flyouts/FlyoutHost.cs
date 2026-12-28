@@ -109,7 +109,11 @@ public sealed class FlyoutHost : IDisposable
         window.ContentRendered += (_, _) => Refit(window);
         if (content is IFlyoutContent flyout)
         {
-            flyout.CloseRequested += (_, _) => Close();
+            flyout.CloseRequested += (_, _) =>
+            {
+                if (window == _window)
+                    Close();
+            };
             flyout.ContentChanged += (_, _) =>
                 window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => Refit(window));
         }
@@ -184,7 +188,12 @@ public sealed class FlyoutHost : IDisposable
         Close();
     }
 
-    private void OnForegroundChanged(object? sender, EventArgs e) => Close();
+    private void OnForegroundChanged(object? sender, EventArgs e)
+    {
+        // A previously queued location change can arrive while the password form has focus.
+        if (_window?.Handle != GetForegroundWindow())
+            Close();
+    }
 
     private static bool Contains(RECT r, int x, int y) => x >= r.Left && x < r.Right && y >= r.Top && y < r.Bottom;
 

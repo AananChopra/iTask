@@ -47,6 +47,7 @@ public partial class TopBarWindow : OverlayWindow
         RunningApps.Visibility = Shown(s.ShowRunningApps);
         TrayButton.Visibility = Shown(s.ShowTrayIcons && _services.Tray is not null);
         NetworkButton.Visibility = Shown(s.ShowNetwork);
+        BluetoothButton.Visibility = Shown(s.ShowBluetooth);
         VolumeButton.Visibility = Shown(s.ShowVolume && _services.Audio.HasDevice);
         BatteryButton.Visibility = Shown(s.ShowBattery && _services.Battery.HasBattery);
         BrightnessButton.Visibility = Shown(s.ShowBrightness && _brightness.HasBrightness);
@@ -71,6 +72,9 @@ public partial class TopBarWindow : OverlayWindow
 
     private void NetworkButton_Click(object sender, RoutedEventArgs e) =>
         ToggleMenu("wifi", NetworkButton, () => new WifiFlyout(_services.Wifi, _services.Network), 290);
+
+    private void BluetoothButton_Click(object sender, RoutedEventArgs e) =>
+        ToggleMenu("bluetooth", BluetoothButton, () => new BluetoothFlyout(_services.Bluetooth), 290);
 
     private void VolumeButton_Click(object sender, RoutedEventArgs e) =>
         ToggleMenu("sound", VolumeButton, () => new SoundFlyout(_services.Audio), 280);

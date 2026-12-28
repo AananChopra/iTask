@@ -4,7 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
-using System.Windows.Shapes;
+using iTask.Configuration;
 using iTask.WindowsIntegration;
 
 namespace iTask.Dock;
@@ -12,13 +12,16 @@ namespace iTask.Dock;
 /// <summary>
 /// One dock icon at a fixed base size. Magnification is a render transform over a cached bitmap
 /// (GPU-scaled, no re-layout or re-rasterizing per frame), anchored at the bottom center.
-/// The running dot is a separate element so it doesn't grow with the icon.
+/// The running indicator is separate from the icon, so it doesn't grow with magnification.
 /// </summary>
 internal sealed class DockItemView : Grid
 {
     private readonly ScaleTransform _scale = new();
     private readonly TranslateTransform _bounce = new();
-    private readonly Image? _image;
+    private readonly Border _runningBar;
+    private readonly double _backgroundBarWidth;
+    private Image? _image;
+    private Border? _fallback;
 
     private DockItemView(UIElement artwork, double size, double maxScale)
     {
@@ -36,25 +39,42 @@ internal sealed class DockItemView : Grid
         CacheMode = new BitmapCache(Math.Max(1, maxScale)) { SnapsToDevicePixels = false };
 
         Background = Brushes.Transparent; // hit-testable across the whole square
-        _image = artwork as Image;
 
-        double dot = Math.Max(3, size * 0.06);
-        Dot = new Ellipse { Width = dot, Height = dot, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-        Dot.SetResourceReference(Shape.FillProperty, "DockDotBrush");
+        double height = Math.Max(3, Math.Round(size * 0.06) + 1);
+        _backgroundBarWidth = Math.Max(5, Math.Round(size * 0.16));
+        _runningBar = new Border { Width = _backgroundBarWidth, CornerRadius = new CornerRadius(height / 2),
+            HorizontalAlignment = HorizontalAlignment.Center };
+        _runningBar.SetResourceReference(Border.BackgroundProperty, "DockIndicatorBrush");
+        // A fixed-width slot keeps both bar sizes centered, even when the dock is otherwise idle.
+        Indicator = new Grid { Width = _backgroundBarWidth + Math.Max(3, Math.Round(size * 0.10)), Height = height,
+            IsHitTestVisible = false, Visibility = Visibility.Collapsed, Children = { _runningBar } };
     }
 
     public RunningApp? App { get; private set; }
+    public PinnedApp? Pin { get; private init; }
     public bool IsStart { get; private init; }
 
     /// <summary>Running indicator; the dock places it under the icon.</summary>
-    public Ellipse Dot { get; }
+    public Grid Indicator { get; }
 
-    public static DockItemView ForApp(RunningApp app, double size, double maxScale)
+    public static DockItemView ForApp(RunningApp? app, PinnedApp? pin, double size, double maxScale)
     {
         var image = new Image { Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        var view = new DockItemView(image, size, maxScale) { App = app };
-        view.Refresh();
+        var fallback = new TextBlock
+        {
+            Text = "\uE71D", FontSize = size * 0.5, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        fallback.SetResourceReference(TextBlock.FontFamilyProperty, "IconFont");
+        fallback.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var tile = new Border { CornerRadius = new CornerRadius(size * 0.22), Child = fallback };
+        tile.SetResourceReference(Border.BackgroundProperty, "SegmentSelectedBrush");
+        var view = new DockItemView(new Grid { Children = { tile, image } }, size, maxScale)
+        {
+            Pin = pin, _image = image, _fallback = tile,
+        };
+        view.SetApp(app);
         return view;
     }
 
@@ -70,34 +90,35 @@ internal sealed class DockItemView : Grid
         return new DockItemView(logo, size, maxScale) { IsStart = true };
     }
 
-    private System.ComponentModel.PropertyChangedEventHandler? _appChanged;
-
-    /// <summary>Calls <paramref name="onChanged"/> when the app changes, until <see cref="Untrack"/>.</summary>
-    public void Track(RunningApp app, Action onChanged)
+    public void SetApp(RunningApp? app)
     {
-        _appChanged = (_, _) => onChanged();
-        app.PropertyChanged += _appChanged;
+        if (App != app)
+        {
+            Untrack();
+            App = app;
+            if (App is not null)
+                App.PropertyChanged += OnAppChanged;
+        }
+        Refresh();
     }
 
-    /// <summary>
-    /// Stops listening to the app. The app outlives its icon (a dock that is rebuilt, or closed
-    /// when its display goes away, leaves the view behind), so a listener left on it would keep
-    /// every discarded icon alive and refreshing.
-    /// </summary>
     public void Untrack()
     {
-        if (_appChanged is not null && App is not null)
-            App.PropertyChanged -= _appChanged;
-        _appChanged = null;
+        if (App is not null)
+            App.PropertyChanged -= OnAppChanged;
     }
 
-    /// <summary>Re-reads icon from the app (called when the running-apps list updates).</summary>
-    public void Refresh()
+    private void OnAppChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => Refresh();
+
+    private void Refresh()
     {
-        if (App is null || _image is null)
+        if (_image is null)
             return;
-        _image.Source = App.LargeIcon;
-        Dot.Visibility = Visibility.Visible; // everything but Start is a running app
+        _image.Source = App?.LargeIcon ?? (Pin is { } pin ? AppIconProvider.Get(pin.AppUserModelId, pin.Path) : null);
+        _fallback!.Visibility = _image.Source is null ? Visibility.Visible : Visibility.Collapsed;
+        Indicator.Visibility = App is null ? Visibility.Collapsed : Visibility.Visible;
+        _runningBar.Width = App?.IsActive == true ? Indicator.Width : _backgroundBarWidth;
+        ToolTip = Pin?.Name ?? App?.Name ?? System.IO.Path.GetFileNameWithoutExtension(Pin?.Path);
     }
 
     public void SetScale(double scale) => _scale.ScaleX = _scale.ScaleY = scale;

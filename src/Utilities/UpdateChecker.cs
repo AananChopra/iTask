@@ -1,13 +1,14 @@
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
+using System.Runtime.InteropServices;
 
 namespace iTask.Utilities;
 
 /// <summary>
 /// Once a day, asks GitHub for iTask's latest release. When it's newer than this copy, the top-left
-/// menu offers it (and the menu button gets a dot); clicking opens the release page. Nothing is
-/// downloaded or installed. The request carries only what any web request does, plus "iTask/version"
+/// menu offers it (and the menu button gets a dot); clicking opens the release page. The request
+/// carries only what any web request does, plus "iTask/version"
 /// as its user agent. Off with "Check for updates" in iTask Settings.
 /// </summary>
 public static class UpdateChecker
@@ -29,6 +30,7 @@ public static class UpdateChecker
 
     /// <summary>The newer release, if there is one: its version and its page.</summary>
     public static (Version Version, string Url)? Available { get; private set; }
+    internal static UpdatePackage? Package { get; private set; }
 
     /// <summary>Raised on the UI thread when <see cref="Available"/> changes.</summary>
     public static event EventHandler? Changed;
@@ -71,11 +73,13 @@ public static class UpdateChecker
             }
             latest = new Version(latest.Major, latest.Minor, Math.Max(0, latest.Build));
             bool newer = latest > Current;
+            var package = newer ? ReadPackage(root, tag, latest) : null;
             Log.Info($"Update check: latest is {latest}, this is {Current}{(newer ? " (update available)" : "")}.");
             Application.Current?.Dispatcher.BeginInvoke(() =>
             {
                 var before = Available;
                 Available = newer ? (latest, url) : null;
+                Package = package;
                 if (before != Available)
                     Changed?.Invoke(null, EventArgs.Empty);
             });
@@ -90,6 +94,40 @@ public static class UpdateChecker
         }
     }
 
+    internal static UpdatePackage? ReadPackage(JsonElement root, string tag, Version version)
+    {
+        if (!root.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False ||
+            !root.TryGetProperty("prerelease", out var prerelease) || prerelease.ValueKind != JsonValueKind.False ||
+            !root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array ||
+            (tag != $"v{version}" && tag != version.ToString()))
+            return null;
+
+        string? arch = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => "x64",
+            Architecture.Arm64 => "arm64",
+            _ => null,
+        };
+        if (arch is null)
+            return null;
+        string name = $"iTask-Setup-{version}-{arch}.exe";
+        string url = $"{ReleasesPrefix}download/{tag}/{name}";
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (asset.GetProperty("name").GetString() != name)
+                continue;
+            if (asset.GetProperty("state").GetString() != "uploaded" ||
+                asset.GetProperty("browser_download_url").GetString() != url ||
+                !asset.TryGetProperty("digest", out var digest) || digest.ValueKind != JsonValueKind.String ||
+                digest.GetString() is not { Length: 71 } hash || !hash.StartsWith("sha256:", StringComparison.Ordinal) ||
+                !hash[7..].All(Uri.IsHexDigit) || !asset.GetProperty("size").TryGetInt64(out long size) ||
+                size <= 0 || size > 200L * 1024 * 1024)
+                return null;
+            return new UpdatePackage(version, new Uri(url), size, hash[7..].ToUpperInvariant());
+        }
+        return null;
+    }
+
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -98,3 +136,5 @@ public static class UpdateChecker
         return client;
     }
 }
+
+internal sealed record UpdatePackage(Version Version, Uri Url, long Size, string Sha256);

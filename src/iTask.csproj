@@ -10,7 +10,7 @@
     <AssemblyName>iTask</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\iTask.ico</ApplicationIcon>
-    <Version>0.1.13</Version>
+    <Version>0.1.14</Version>
     <StartupObject>iTask.Program</StartupObject>
     <Product>iTask</Product>
     <Description>macOS-style top bar and floating dock for Windows 11</Description>
@@ -18,6 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="UpdateSignerSha256" Value="$(UpdateSignerSha256)" Condition="'$(UpdateSignerSha256)' != ''" />
     <PackageReference Include="ManagedShell" Version="0.0.374" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>

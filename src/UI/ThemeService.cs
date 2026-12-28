@@ -74,10 +74,14 @@ public sealed class ThemeService : IDisposable
         { EndPoint = new System.Windows.Point(0, 0.6) };
         sheen.Freeze();
         res["DockSheenBrush"] = sheen;
-        res["DockDotBrush"] = Brush(IsDark ? Colors.White : Colors.Black, IsDark ? 0.8 : 0.65);
+        res["DockIndicatorBrush"] = Brush(IsDark ? Colors.White : Colors.Black, IsDark ? 0.8 : 0.65);
 
         // Flyout controls (macOS system blue for switches and slider fill).
         res["AccentFillBrush"] = Brush(IsDark ? Color.FromRgb(0x0A, 0x84, 0xFF) : Color.FromRgb(0x00, 0x7A, 0xFF), 1.0);
+        var connectionAccent = IsDark ? Color.FromRgb(0x84, 0xC3, 0xFF) : Color.FromRgb(0x05, 0x5F, 0xB1);
+        res["ConnectionAccentBrush"] = Brush(connectionAccent, 1);
+        res["ConnectionAccentTintBrush"] = Brush(connectionAccent, IsDark ? 0.16 : 0.10);
+        res["ConnectionActionBrush"] = Brush(Color.FromRgb(0x00, 0x60, 0xBD), 1);
         res["SliderTrackBrush"] = Brush(ink, IsDark ? 0.18 : 0.12);
         res["SwitchOffBrush"] = Brush(ink, IsDark ? 0.22 : 0.16);
         res["TopBarTintBrush"] = Brush(surface, TopBarBackdrop == BackdropKind.Solid ? 1.0 : Math.Max(1 / 255.0, Clamp(_appearance.TopBarOpacity))); // never fully clear: then clicks would pass through the bar

@@ -42,6 +42,7 @@ public sealed class TopBarSettings
     /// <summary>Offer other apps' notification-area (tray) icons in a dropdown on the right.</summary>
     public bool ShowTrayIcons { get; set; } = true;
     public bool ShowNetwork { get; set; } = true;
+    public bool ShowBluetooth { get; set; } = true;
     public bool ShowVolume { get; set; } = true;
     public bool ShowBrightness { get; set; } = true;
     public bool ShowBattery { get; set; } = true;
@@ -77,6 +78,7 @@ public sealed class DockSettings
 public sealed class PinnedApp
 {
     public string Path { get; set; } = "";
+    public string? AppUserModelId { get; set; }
     public string? Arguments { get; set; }
     public string? Name { get; set; }
 }
@@ -102,4 +104,5 @@ public sealed class ShellSettings
     public bool StartWithWindows { get; set; } = false;
     /// <summary>Once a day, see whether a newer iTask is out on GitHub (only tells you, never installs).</summary>
     public bool CheckForUpdates { get; set; } = true;
+    public bool InstallUpdatesAutomatically { get; set; }
 }

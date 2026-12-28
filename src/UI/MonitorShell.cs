@@ -39,7 +39,7 @@ public sealed class MonitorShell : IDisposable
         _settings = settings;
         _services = services;
         _topBar = new TopBarWindow(settings.TopBar, services, monitor.DeviceName, glass: settings.Appearance.TopBarBackdrop == BackdropKind.Blur);
-        _dock = new DockWindow(settings.Dock, services.RunningApps, services.Flyouts, settings.Appearance.DockGlass);
+        _dock = new DockWindow(services.Settings, services.RunningApps, services.Flyouts, settings.Appearance.DockGlass);
         _dock.ContentChanged += (_, _) => RequestLayout();
         _dockAutoHide = new DockAutoHide(_dock, services.Foreground, services.Flyouts, monitor);
         _topBarAutoHide = new TopBarAutoHide(_topBar);

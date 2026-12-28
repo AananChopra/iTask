@@ -109,6 +109,8 @@ public partial class App : Application
         _health = new HealthMonitor();
         _health.Unhealthy += (_, reason) => Restart(reason);
         _host.Unhealthy += (_, reason) => Restart(reason);
+        if (args.Contains("--update-start"))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, AutoUpdater.ConfirmStartup);
     }
 
     /// <summary>

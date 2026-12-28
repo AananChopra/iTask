@@ -17,7 +17,7 @@ namespace iTask.Dock;
 /// macOS-style dock, ported from the "mac-os-dock" React design:
 ///  • icons magnify with a cosine falloff around the cursor, and the dock widens to fit;
 ///  • scales/positions ease toward their targets every frame (lerp 0.2 hovering, 0.12 leaving);
-///  • click bounce and running dots.
+///  • click bounce and running indicators.
 /// The window is taller and wider than the body so magnified icons have room; that extra area is
 /// fully transparent and click-through. Per frame only transforms, Canvas offsets and two widths
 /// change — no image re-scaling, no effect updates.
@@ -29,6 +29,7 @@ public partial class DockWindow : OverlayWindow
     private const double LeaveTimeConstant = 0.080; // s — how quickly they settle back
 
     private readonly DockSettings _settings;
+    private readonly SettingsService _settingsService;
     private readonly RunningAppsService _runningApps;
     private readonly List<DockItemView> _items = new();
 
@@ -42,12 +43,13 @@ public partial class DockWindow : OverlayWindow
 
     private readonly FlyoutHost _flyouts;
 
-    public DockWindow(DockSettings settings, RunningAppsService runningApps, FlyoutHost flyouts, bool glass)
+    public DockWindow(SettingsService settings, RunningAppsService runningApps, FlyoutHost flyouts, bool glass)
     {
-        _settings = settings;
+        _settingsService = settings;
+        _settings = settings.Current.Dock;
         _runningApps = runningApps;
         _flyouts = flyouts;
-        _iconSize = settings.IconSize;
+        _iconSize = _settings.IconSize;
         InitializeComponent();
 
         if (glass)
@@ -71,8 +73,7 @@ public partial class DockWindow : OverlayWindow
         ApplyMetrics();
 
         AddItem(DockItemView.ForStart(IconDip, MaxScale));
-        if (settings.ShowRunningApps)
-            runningApps.Apps.CollectionChanged += OnAppsChanged;
+        runningApps.Apps.CollectionChanged += OnAppsChanged;
         SyncItems();
 
         MouseMove += OnMouseMove;
@@ -147,7 +148,7 @@ public partial class DockWindow : OverlayWindow
         {
             item.Untrack();
             Icons.Children.Remove(item);
-            Icons.Children.Remove(item.Dot);
+            Icons.Children.Remove(item.Indicator);
         }
         _items.Clear();
         _scales = Array.Empty<double>();
@@ -309,10 +310,10 @@ public partial class DockWindow : OverlayWindow
         item.MouseLeftButtonUp += OnItemMouseUp;
         item.MouseRightButtonUp += OnItemRightClick;
         Icons.Children.Add(item);
-        Icons.Children.Add(item.Dot);
+        Icons.Children.Add(item.Indicator);
         Canvas.SetBottom(item, 0);
-        Canvas.SetBottom(item.Dot, Math.Max(-2, -IconDip * 0.05));
-        System.Windows.Controls.Panel.SetZIndex(item.Dot, 100);
+        Canvas.SetBottom(item.Indicator, Math.Max(-2, -IconDip * 0.05));
+        System.Windows.Controls.Panel.SetZIndex(item.Indicator, 100);
         _items.Add(item);
     }
 
@@ -320,23 +321,49 @@ public partial class DockWindow : OverlayWindow
     {
         var oldScales = _items.Select((item, i) => (item, scale: i < _scales.Length ? _scales[i] : 1.0))
                               .ToDictionary(p => p.item, p => p.scale);
-        var apps = _settings.ShowRunningApps ? _runningApps.Apps.ToList() : new List<RunningApp>();
+        var apps = _runningApps.Apps.ToList();
+        var ordered = new List<DockItemView> { _items[0] }; // Start always comes first.
+        var pins = (_settings.PinnedApps ?? []).OfType<PinnedApp>()
+            .Where(pin => !string.IsNullOrWhiteSpace(pin.AppUserModelId) || !string.IsNullOrWhiteSpace(pin.Path))
+            .DistinctBy(PinKey, StringComparer.OrdinalIgnoreCase);
+        foreach (var pin in pins)
+        {
+            var app = apps.FirstOrDefault(candidate => candidate.MatchesPin(pin));
+            if (app is not null)
+                apps.Remove(app);
+            var view = _items.FirstOrDefault(item => item.Pin == pin);
+            if (view is null)
+            {
+                view = DockItemView.ForApp(app, pin, IconDip, MaxScale);
+                AddItem(view);
+            }
+            else
+                view.SetApp(app);
+            ordered.Add(view);
+        }
 
-        foreach (var gone in _items.Where(i => !i.IsStart && !apps.Contains(i.App!)).ToList())
+        if (_settings.ShowRunningApps)
+        {
+            foreach (var app in apps)
+            {
+                var view = _items.FirstOrDefault(item => item.Pin is null && item.App == app);
+                if (view is null)
+                {
+                    view = DockItemView.ForApp(app, null, IconDip, MaxScale);
+                    AddItem(view);
+                }
+                ordered.Add(view);
+            }
+        }
+
+        foreach (var gone in _items.Except(ordered))
         {
             gone.Untrack();
-            _items.Remove(gone);
             Icons.Children.Remove(gone);
-            Icons.Children.Remove(gone.Dot);
+            Icons.Children.Remove(gone.Indicator);
         }
-        foreach (var app in apps.Where(a => _items.All(i => i.App != a)))
-        {
-            var view = DockItemView.ForApp(app, IconDip, MaxScale);
-            view.Track(app, () => Dispatcher.BeginInvoke(view.Refresh));
-            AddItem(view);
-        }
-        // Keep the running-apps order (Start first).
-        _items.Sort((a, b) => a.IsStart ? -1 : b.IsStart ? 1 : apps.IndexOf(a.App!).CompareTo(apps.IndexOf(b.App!)));
+        _items.Clear();
+        _items.AddRange(ordered);
         if (FitIcons())
             return; // rebuilt at a new size (which synced again)
 
@@ -345,6 +372,9 @@ public partial class DockWindow : OverlayWindow
         ApplyFrame();
         StartAnimation();
     }
+
+    private static string PinKey(PinnedApp pin) => !string.IsNullOrWhiteSpace(pin.AppUserModelId)
+        ? $"aumid:{pin.AppUserModelId}" : $"exe:{pin.Path}";
 
     // ── Magnification (the design's algorithm) ───────────────────────────────────────────────
 
@@ -495,14 +525,14 @@ public partial class DockWindow : OverlayWindow
             var item = _items[i];
             item.SetScale(_scales[i]);
             double left = _positions[i] - IconDip / 2;
-            double dotLeft = _positions[i] - item.Dot.Width / 2;
+            double indicatorLeft = _positions[i] - item.Indicator.Width / 2;
             if (dpi > 0)
             {
                 left = Math.Round(left * dpi) / dpi;
-                dotLeft = Math.Round(dotLeft * dpi) / dpi;
+                indicatorLeft = Math.Round(indicatorLeft * dpi) / dpi;
             }
             Canvas.SetLeft(item, left);
-            Canvas.SetLeft(item.Dot, dotLeft);
+            Canvas.SetLeft(item.Indicator, indicatorLeft);
             System.Windows.Controls.Panel.SetZIndex(item, (int)Math.Round(_scales[i] * 10));
         }
         UpdateGlass();
@@ -530,24 +560,65 @@ public partial class DockWindow : OverlayWindow
         if (item.IsStart)
             ShellCommands.OpenStartMenu();
         else if (item.App is { Windows.Count: > 1 } app)
-            ShowWindowList(item, app); // several windows: ask which one
-        else
-            item.App?.Toggle();
+            ShowAppMenu(item, app, contextMenu: false); // several windows: ask which one
+        else if (item.App is { } running)
+            running.Toggle();
+        else if (item.Pin is { } pin)
+            LaunchPin(pin);
     }
 
     private void OnItemRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is DockItemView { App: { } app } item)
-            ShowWindowList(item, app);
+        if (sender is DockItemView { IsStart: false } item)
+            ShowAppMenu(item, item.App, contextMenu: true);
         e.Handled = true;
     }
 
-    private void ShowWindowList(DockItemView item, RunningApp app)
+    private void ShowAppMenu(DockItemView item, RunningApp? app, bool contextMenu)
     {
+        string? pinLabel = null;
+        Action? changePin = null;
+        Action? open = null;
+        if (contextMenu && item.Pin is { } pinned)
+        {
+            pinLabel = "Remove from Dock";
+            changePin = () => ChangePin(pinned, keep: false);
+            if (app is null)
+                open = () => LaunchPin(pinned);
+        }
+        else if (contextMenu && app?.CreatePin() is { } newPin)
+        {
+            pinLabel = "Keep in Dock";
+            changePin = () => ChangePin(newPin, keep: true);
+        }
         // Menus sit just above the dock (or the magnified icon, if it rises higher), centered on it.
         int iconTop = (int)item.PointToScreen(new Point(0, 0)).Y;
-        _flyouts.Toggle((this, app), item, Math.Min(PanelScreenRect.Top, iconTop), () => new AppWindowsFlyout(app),
+        _flyouts.Toggle((this, item, contextMenu), item, Math.Min(PanelScreenRect.Top, iconTop),
+            () => new AppWindowsFlyout(app, pinLabel, changePin, open),
             AppWindowsFlyout.MenuWidth, FlyoutPlacement.Above);
+    }
+
+    private void ChangePin(PinnedApp pin, bool keep)
+    {
+        var pins = _settings.PinnedApps ??= new();
+        var key = PinKey(pin);
+        if (keep)
+        {
+            if (pins.OfType<PinnedApp>().Any(existing => string.Equals(PinKey(existing), key, StringComparison.OrdinalIgnoreCase)))
+                return;
+            pins.Add(pin);
+        }
+        else
+            pins.RemoveAll(existing => existing is not null && string.Equals(PinKey(existing), key, StringComparison.OrdinalIgnoreCase));
+        _settingsService.Commit();
+    }
+
+    private static void LaunchPin(PinnedApp pin)
+    {
+        if (!string.IsNullOrWhiteSpace(pin.AppUserModelId))
+            ShellCommands.LaunchPackagedApp(pin.AppUserModelId, pin.Arguments);
+        else
+            ShellCommands.Launch(pin.Path, pin.Arguments);
     }
 
     protected override void OnPreviewMouseUp(MouseButtonEventArgs e)

@@ -22,7 +22,8 @@ each thing on the right opens its own little frosted glass dropdown, like on a m
 
 | | |
 |---|---|
-| ![wifi dropdown](docs/screenshots/wifi.png) | **wifi**: turn it on/off, see what's nearby, connect to networks you've saved |
+| ![wifi dropdown](docs/screenshots/wifi.png) | **wifi**: turn it on/off, see what's nearby, and join open or personal Wi-Fi networks from the menu. Enter the password there for a new network. Use Wi-Fi Settings for hidden networks or initial enterprise setup. |
+| | **bluetooth**: turn it on/off, see paired devices and their connection status, and find or pair nearby devices. Windows handles any pairing confirmations. |
 | ![sound dropdown](docs/screenshots/sound.png) | **sound**: volume slider, mute, and switch where the sound goes (speakers, headphones, your monitor, whatever) |
 | ![brightness dropdown](docs/screenshots/brightness.png) | **brightness**: works on your laptop screen and on external monitors too (anything that supports ddc/ci, which is most of them) |
 | ![battery dropdown](docs/screenshots/battery.png) | **battery**: how much you've got, if it's charging, time left, battery saver |
@@ -35,7 +36,8 @@ each thing on the right opens its own little frosted glass dropdown, like on a m
 ![the dock magnifying under the cursor](docs/screenshots/dock-magnify.png)
 
 - your running apps, grouped per app, with nice sharp icons
-- hover magnification, a little bounce when you click, dots under running apps
+- right-click any launchable app in the dock and choose **Keep in Dock** to keep it available after it closes. Choose **Remove from Dock** to unpin it.
+- hover magnification, a little bounce when you click, and a short bar under each running app. The focused app gets a wider bar.
 - three modes, pick one in settings:
   - **always**: it's just always there, and maximized apps stop above it
   - **hide over full-size apps** (the default): hangs out on the desktop and over normal windows, slides away when an app goes fullscreen or maximized
@@ -59,9 +61,10 @@ every display gets its own top bar and dock. each dock hides based on what's on 
 `···` at the top left, then **itask settings**. it's a normal window, shows up in the dock, comes to the front when you click it, all that. stuff applies instantly, no save button:
 
 - start itask when windows starts (it skips the long wait windows gives normal startup apps)
-- check for updates (on by default). once a day itask asks github if there's a newer version, and if there is, the `···` menu gets a little dot and an **update available** item that opens the download page. it never downloads or installs anything by itself, and the only thing it sends is a normal web request
+- check for updates (on by default). once a day itask asks github if there's a newer version, and if there is, the `···` menu gets a little dot and an **update available** item that opens the release page
+- install updates automatically (off by default). available in signed builds installed in the default location. itask downloads and verifies the installer, then installs it and restarts itask after five minutes without input, outside full-screen apps. start-at-sign-in and your other settings are preserved
 - dock mode, icon size, magnification (or turn magnification off)
-- show or hide each thing in the top bar (open apps, hidden icons, wifi, sound, brightness, battery, date, time)
+- show or hide each thing in the top bar (open apps, hidden icons, wifi, bluetooth, sound, brightness, battery, date, time)
 
 <img src="docs/screenshots/settings.png" alt="itask settings" width="420">
 
@@ -100,6 +103,16 @@ wanna build the installers too? install [Inno Setup 6](https://jrsoftware.org/is
 
 that publishes itask for x64 and arm64 and drops both installers in `artifacts\`. add `-Arch x64` if you only want one.
 
+### signed releases
+
+Install the Windows SDK signing tools and make your trusted Authenticode code-signing certificate and private key available in `Cert:\CurrentUser\My`. Build and verify both installers with:
+
+```powershell
+.\installer\build.ps1 -RequireSigning -SigningCertificateThumbprint '<certificate store thumbprint>'
+```
+
+The build timestamps the installer and uninstaller signatures and embeds the signing certificate's SHA-256 fingerprint in iTask. Upload both installers as assets on the stable GitHub release tagged `v` followed by the exact project version. Bump the version for each release. Users need to install the first signed build manually, then turn on **Install updates automatically**. A replacement signing certificate also needs a manual bootstrap because existing builds trust the embedded certificate fingerprint.
+
 ### commands
 
 | command | what it does |
@@ -136,7 +149,7 @@ src/
   AppHost.cs          starts everything up, one top bar + dock per display
   Dock/               the dock, its magnification and the auto-hide logic
   TopBar/             the top bar, plus Flyouts/ for all the dropdowns and the calendar
-  SystemInfo/         wifi, sound, brightness (wmi + ddc/ci), battery, clock
+  SystemInfo/         wifi, bluetooth, sound, brightness (wmi + ddc/ci), battery, clock
   WindowsIntegration/ window tracking, focus stuff, display info, win32 glue
   ShellIntegration/   hiding the taskbar, appbars, tray hosting
   UI/                 glass windows, theming, styles, the settings window
@@ -147,6 +160,17 @@ installer/
 ```
 
 ## release notes
+
+### 0.1.14
+
+installs right over the top and keeps your settings.
+
+- **join wifi from the top bar.** pick a new network, type the password in the dropdown, and connect there. there's a show button if you want to check what you typed.
+- **bluetooth in the top bar.** switch it on or off, see what's connected, and find and pair nearby devices. hide the icon in itask settings if you don't use it.
+- **keep apps in the dock.** right-click an app and choose **keep in dock**. it'll stay there after you close it. running apps get a little bar underneath, and the app you're using gets a wider one.
+- **hidden icons come back without a restart.** turn the hidden icons menu back on in settings and the arrow comes back right away.
+
+itask still tells you when there's an update. this one's unsigned, so grab the installer from github as usual.
 
 ### 0.1.13
 

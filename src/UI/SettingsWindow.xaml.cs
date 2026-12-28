@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using iTask.Configuration;
+using iTask.Utilities;
 using static iTask.WindowsIntegration.NativeMethods;
 
 namespace iTask.UI;
@@ -29,6 +30,7 @@ public partial class SettingsWindow : Window
         AddTopBarRow("Open apps", t.ShowRunningApps, v => t.ShowRunningApps = v);
         AddTopBarRow("Hidden icons menu", t.ShowTrayIcons, v => t.ShowTrayIcons = v);
         AddTopBarRow("Wi-Fi", t.ShowNetwork, v => t.ShowNetwork = v);
+        AddTopBarRow("Bluetooth", t.ShowBluetooth, v => t.ShowBluetooth = v);
         AddTopBarRow("Sound", t.ShowVolume, v => t.ShowVolume = v);
         AddTopBarRow("Brightness", t.ShowBrightness, v => t.ShowBrightness = v);
         AddTopBarRow("Battery", t.ShowBattery, v => t.ShowBattery = v);
@@ -48,6 +50,8 @@ public partial class SettingsWindow : Window
         StartupSwitch.IsChecked = StartupRegistration.IsEnabled;
         FullScreenSwitch.IsChecked = S.TopBar.HideForFullScreen;
         UpdatesSwitch.IsChecked = S.Shell.CheckForUpdates;
+        AutoUpdatesSwitch.IsChecked = S.Shell.InstallUpdatesAutomatically;
+        RefreshAutoUpdateSwitch();
         (S.Dock.Visibility switch
         {
             DockVisibility.AlwaysVisible => ModeAlways,
@@ -64,6 +68,7 @@ public partial class SettingsWindow : Window
     private void AddTopBarRow(string label, bool value, Action<bool> apply, bool last = false)
     {
         var toggle = new ToggleButton { IsChecked = value, VerticalAlignment = VerticalAlignment.Center };
+        System.Windows.Automation.AutomationProperties.SetName(toggle, label);
         toggle.SetResourceReference(StyleProperty, "FlyoutSwitchStyle");
         toggle.Checked += Changed;
         toggle.Unchecked += Changed;
@@ -120,9 +125,28 @@ public partial class SettingsWindow : Window
         if (_loading)
             return;
         S.Shell.CheckForUpdates = UpdatesSwitch.IsChecked == true;
-        _service.Save(); // nothing on screen depends on it
+        _service.Commit();
+        RefreshAutoUpdateSwitch();
         if (S.Shell.CheckForUpdates)
-            iTask.Utilities.UpdateChecker.CheckSoon();
+            UpdateChecker.CheckSoon();
+    }
+
+    private void AutoUpdates_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+            return;
+        S.Shell.InstallUpdatesAutomatically = AutoUpdatesSwitch.IsChecked == true;
+        _service.Commit();
+        if (S.Shell.InstallUpdatesAutomatically)
+            UpdateChecker.CheckSoon();
+    }
+
+    private void RefreshAutoUpdateSwitch()
+    {
+        AutoUpdatesSwitch.IsEnabled = AutoUpdater.IsSupported && S.Shell.CheckForUpdates;
+        AutoUpdatesHint.Text = !AutoUpdater.IsSupported ? "Requires a signed iTask build installed in the default location."
+            : !S.Shell.CheckForUpdates ? "Turn on Check for updates to allow automatic installs."
+            : "Downloads signed updates and restarts iTask after five minutes without input, outside full-screen apps.";
     }
 
     private void UpdateLabels()

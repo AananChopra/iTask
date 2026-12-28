@@ -19,6 +19,7 @@ public sealed class AppHost : IDisposable
     private readonly List<IDisposable> _disposables = new();
     private AppSettings _settings = new();
     private ShellServices? _services;
+    private AutoUpdater? _autoUpdater;
     private bool? _displayOn;
     private DateTime? _displayOffAt;
     private string _lastMonitors = "";
@@ -70,14 +71,6 @@ public sealed class AppHost : IDisposable
         if (_settings.Shell.HideNativeTaskbar)
             _taskbar.CaptureOriginalState();
 
-        // After capturing the taskbar's state: the tray host registers its own Shell_TrayWnd.
-        TrayHost? tray = null;
-        if (_settings.TopBar.ShowTrayIcons)
-        {
-            try { tray = new TrayHost(); }
-            catch (Exception ex) { Log.Error("Tray host failed to start", ex); }
-        }
-
         Track(new ShowDesktopRepair());
         var theme = Track(new ThemeService(_settings.Appearance));
         var foreground = Track(new ForegroundWatcher());
@@ -91,15 +84,17 @@ public sealed class AppHost : IDisposable
             Track(new BrightnessService()),
             Track(new NetworkService()),
             Track(new WifiService()),
+            new BluetoothService(),
             foreground,
             Track(new RunningAppsService()),
             Track(new FlyoutHost(theme, foreground)),
-            settings,
-            tray);
+            settings);
 
+        EnsureTrayHost();
         SyncMonitors();
         try { UpdateChecker.Start(() => _settings.Shell.CheckForUpdates); }
         catch (Exception ex) { Log.Error("Update checker did not start", ex); } // never worth failing startup over
+        _autoUpdater = new AutoUpdater(_settings.Shell);
         _blackCheck.Tick += (_, _) => CheckForBlackBars();
         _blackCheck.Start();
 
@@ -311,13 +306,26 @@ public sealed class AppHost : IDisposable
     {
         if (_disposed)
             return;
+        _autoUpdater?.RefreshSettings();
         _services!.Flyouts.Close();
+        EnsureTrayHost();
         foreach (var shell in _shells)
         {
             try { shell.ApplySettings(); }
             catch (Exception ex) { Log.Error("Applying settings failed", ex); }
         }
         Log.Info("Settings applied.");
+    }
+
+    private void EnsureTrayHost()
+    {
+        if (!_settings.TopBar.ShowTrayIcons || _services!.Tray is not null)
+            return;
+
+        // Once hosted, keep the tray alive for this session. Showing or hiding the menu
+        // then doesn't make other apps re-register their icons on every toggle.
+        try { _services.Tray = new TrayHost(); }
+        catch (Exception ex) { Log.Error("Tray host failed to start", ex); }
     }
 
     private void OnTaskbarCreated(object? sender, EventArgs e)
@@ -347,6 +355,7 @@ public sealed class AppHost : IDisposable
 
         _displayDebounce.Stop();
         _blackCheck.Stop();
+        _autoUpdater?.Dispose();
         UpdateChecker.Stop();
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         foreach (var shell in _shells)

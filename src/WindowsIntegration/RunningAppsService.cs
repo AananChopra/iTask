@@ -5,6 +5,7 @@ using System.IO;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
+using iTask.Configuration;
 using iTask.Utilities;
 using ManagedShell.Common.Enums;
 using ManagedShell.WindowsTasks;
@@ -31,6 +32,8 @@ public sealed class RunningApp : INotifyPropertyChanged
     public ImageSource? LargeIcon => _largeIcon ?? Icon;
     private ImageSource? _largeIcon;
     private string? _largeIconKey;
+    private string? _packagedAppId;
+    private string? _executable;
     public bool IsActive { get; private set; }
     public bool IsFlashing { get; private set; }
     public IReadOnlyList<ApplicationWindow> Windows { get; private set; } = Array.Empty<ApplicationWindow>();
@@ -48,16 +51,32 @@ public sealed class RunningApp : INotifyPropertyChanged
         Icon = windows.Select(w => w.Icon).FirstOrDefault(i => i is not null);
 
         // AppUserModelID arrives lazily, so re-resolve the large icon whenever its inputs change.
-        var iconKey = $"{first.AppUserModelID}|{first.WinFileName}";
+        var iconKey = $"{first.AppUserModelID}|{first.WinFileName}|{first.ProcId}";
         if (iconKey != _largeIconKey)
         {
             _largeIconKey = iconKey;
-            _largeIcon = AppIconProvider.Get(first.AppUserModelID, first.WinFileName, first.ProcId);
+            // A packaged desktop app may have no window AUMID. Its process still has a
+            // package identity, which survives updates that change the executable path.
+            _packagedAppId = first.IsUWP ? first.AppUserModelID
+                : first.ProcId is { } pid ? AppIconProvider.PackagedAppId(pid) : null;
+            _executable = first.IsUWP ? null : first.WinFileName;
+            _largeIcon = AppIconProvider.Get(first.AppUserModelID ?? _packagedAppId, first.WinFileName);
         }
         IsActive = windows.Any(w => w.State == ApplicationWindow.WindowState.Active);
         IsFlashing = windows.Any(w => w.State == ApplicationWindow.WindowState.Flashing);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
+
+    internal PinnedApp? CreatePin()
+    {
+        if (string.IsNullOrEmpty(_packagedAppId) && !Path.IsPathFullyQualified(_executable ?? ""))
+            return null;
+        return new PinnedApp { Name = Name, Path = _executable ?? "", AppUserModelId = _packagedAppId };
+    }
+
+    internal bool MatchesPin(PinnedApp pin) => !string.IsNullOrEmpty(pin.AppUserModelId)
+        ? string.Equals(_packagedAppId, pin.AppUserModelId, StringComparison.OrdinalIgnoreCase)
+        : string.Equals(_executable, pin.Path, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Switches to one particular window of this app (picked from its window list).</summary>
     public void Switch(ApplicationWindow window)
@@ -234,10 +253,12 @@ public sealed class RunningAppsService : IDisposable
             if (app is null)
             {
                 app = new RunningApp(key, this);
+                app.Update(list);
                 Apps.Add(app); // new apps go to the end, like a dock
                 Log.Info($"Dock: added {key} ({list.Count} window(s))");
             }
-            app.Update(list);
+            else
+                app.Update(list);
         }
     }
 

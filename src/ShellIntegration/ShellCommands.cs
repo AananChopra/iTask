@@ -156,6 +156,33 @@ public static class ShellCommands
 
     public static void OpenSettings() => Launch("ms-settings:");
 
+    public static void LaunchPackagedApp(string appUserModelId, string? arguments)
+    {
+        IApplicationActivationManager? manager = null;
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C"), throwOnError: true)!;
+            manager = (IApplicationActivationManager)Activator.CreateInstance(type)!;
+            manager.ActivateApplication(appUserModelId, arguments, 0, out _);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Failed to launch packaged app '{appUserModelId}'", ex);
+        }
+        finally
+        {
+            if (manager is not null)
+                Marshal.ReleaseComObject(manager);
+        }
+    }
+
+    [ComImport, Guid("2E941141-7F97-4756-BA1D-9DECDE894A3D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IApplicationActivationManager
+    {
+        void ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appUserModelId,
+            [MarshalAs(UnmanagedType.LPWStr)] string? arguments, uint options, out uint processId);
+    }
+
     public static void Launch(string target, string? arguments = null)
     {
         try

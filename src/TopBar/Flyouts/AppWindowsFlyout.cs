@@ -6,15 +6,25 @@ using ManagedShell.WindowsTasks;
 namespace iTask.TopBar.Flyouts;
 
 /// <summary>
-/// A running app's window list (dock or top bar): pick one of its windows, or close them. Opens on
-/// right click, and on a normal click when the app has more than one window.
+/// An app's windows and actions. The dock can also show pin actions or open a closed app.
 /// </summary>
 public sealed class AppWindowsFlyout : DockPanel, IFlyoutContent
 {
     public const double MenuWidth = 280;
 
-    public AppWindowsFlyout(RunningApp app)
+    public AppWindowsFlyout(RunningApp? app, string? pinLabel = null, Action? changePin = null, Action? open = null)
     {
+        if (app is null)
+        {
+            var actions = new StackPanel();
+            if (open is not null)
+                actions.Children.Add(Item("Open", bold: false, open));
+            if (pinLabel is not null && changePin is not null)
+                actions.Children.Add(Item(pinLabel, bold: false, changePin));
+            Children.Add(actions);
+            return;
+        }
+
         var list = new StackPanel();
         foreach (var window in app.Windows)
         {
@@ -36,6 +46,9 @@ public sealed class AppWindowsFlyout : DockPanel, IFlyoutContent
         var separator = new Border();
         separator.SetResourceReference(StyleProperty, "FlyoutSeparator");
         footer.Children.Add(separator);
+
+        if (pinLabel is not null && changePin is not null)
+            footer.Children.Add(Item(pinLabel, bold: false, changePin));
 
         footer.Children.Add(Item(app.Windows.Count > 1 ? "Close all windows" : "Close window", bold: false, () =>
         {

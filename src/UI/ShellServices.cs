@@ -14,8 +14,11 @@ public sealed record ShellServices(
     BrightnessService Brightness,
     NetworkService Network,
     WifiService Wifi,
+    BluetoothService Bluetooth,
     ForegroundWatcher Foreground,
     RunningAppsService RunningApps,
     FlyoutHost Flyouts,
-    SettingsService Settings,
-    TrayHost? Tray);
+    SettingsService Settings)
+{
+    public TrayHost? Tray { get; set; }
+}

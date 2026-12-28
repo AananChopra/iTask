@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using iTask.UI;
+using static iTask.WindowsIntegration.NativeMethods;
 
 namespace iTask.TopBar.Flyouts;
 
@@ -16,7 +17,7 @@ public interface IFlyoutContent
     event EventHandler? ContentChanged;
 }
 
-/// <summary>A macOS-style menu: rounded frosted glass, never activated, fading/growing in from its item.</summary>
+/// <summary>A rounded glass menu that opens without taking focus.</summary>
 public sealed class FlyoutWindow : OverlayWindow
 {
     private const float StartScale = 0.95f;
@@ -25,6 +26,7 @@ public sealed class FlyoutWindow : OverlayWindow
 
     private readonly Border _root;
     private readonly ScaleTransform _scale = new(1, 1);
+    private bool _allowsKeyboardInput;
 
     public FlyoutWindow(FrameworkElement content, double width)
     {
@@ -54,6 +56,28 @@ public sealed class FlyoutWindow : OverlayWindow
     {
         _root.Measure(new Size(_root.Width, double.PositiveInfinity));
         return _root.DesiredSize;
+    }
+
+    public void FocusInput(UIElement input)
+    {
+        if (!_allowsKeyboardInput)
+        {
+            _allowsKeyboardInput = true;
+            long style = GetWindowLongPtr(Handle, GWL_EXSTYLE).ToInt64() & ~WS_EX_NOACTIVATE;
+            SetWindowLongPtr(Handle, GWL_EXSTYLE, new IntPtr(style));
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            Focusable = true;
+        }
+        Activate();
+        input.Focus();
+    }
+
+    protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (_allowsKeyboardInput && msg == WM_MOUSEACTIVATE)
+            return IntPtr.Zero; // let Windows activate the flyout on a click into the form
+        return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
     }
 
     private Point? _pendingIn;
